@@ -125,6 +125,10 @@
             <span id="syncText">Menghubungkan...</span>
           </div>
 
+          <button type="button" id="btnOpenHistory" class="btn btn-sm btn-outline" data-menu-key="history">
+            <span class="menu-label">History</span>
+          </button>
+
           <button type="button" id="btnOpenBomDb" class="btn btn-sm btn-outline" data-menu-key="bom_db">
             <span class="menu-label">Kelola BOM</span>
           </button>
@@ -230,6 +234,7 @@
           </div>
           <div class="step-controls">
             <button type="button" id="btnResetFinalAdjust" class="btn btn-sm btn-ghost">Reset Adjust</button>
+            <button type="button" id="btnSaveItrHistory" class="btn btn-sm btn-brand">Simpan Permintaan ITR</button>
             <button type="button" id="btnExportCsv" class="btn btn-sm btn-outline">Export CSV</button>
             <button type="button" id="btnPrintItr" class="btn btn-sm btn-cta">Cetak Form ITR</button>
           </div>
@@ -375,6 +380,19 @@
           </div>
         </form>
 
+        <!-- Import BOM CSV & Download Template Format -->
+        <div class="bom-import-bar">
+          <div class="bom-import-left">
+            <button type="button" id="btnDownloadBomTemplate" class="btn btn-sm btn-outline">Download Format BOM (.csv)</button>
+            <button type="button" id="btnImportBomCsv" class="btn btn-sm btn-cta">Import BOM (.csv)</button>
+            <input type="file" id="inputBomCsvFile" accept=".csv,.txt" class="hidden" />
+          </div>
+          <label class="check-row" style="padding:0;">
+            <input type="checkbox" id="chkReplaceBomImport" checked />
+            <span>Timpa resep lama di versi ini</span>
+          </label>
+        </div>
+
         <div class="bom-db-toolbar">
           <div class="bom-db-filters">
             <label for="bomModalVersionSelect" class="sr-only">Pilih versi BOM yang dikelola</label>
@@ -386,10 +404,7 @@
             <label for="bomDbSearch" class="sr-only">Cari bahan baku</label>
             <input type="search" id="bomDbSearch" class="form-control form-control-sm" placeholder="Cari bahan / kode..." />
           </div>
-          <div style="display:flex; gap:6px; flex-wrap:wrap;">
-            <button type="button" id="btnSyncBomFromSheet" class="btn btn-sm btn-outline">Sync dari Sheet</button>
-            <button type="button" id="btnDeleteBomVersion" class="btn btn-sm btn-ghost">Hapus Versi Ini</button>
-          </div>
+          <button type="button" id="btnDeleteBomVersion" class="btn btn-sm btn-ghost">Hapus Versi Ini</button>
         </div>
 
         <form id="bomDbAddForm" class="bom-db-form">
@@ -428,6 +443,91 @@
             </thead>
             <tbody id="bomDbTableBody"></tbody>
           </table>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- Modal History SPK Harian & Permintaan ITR -->
+  <div id="historyModal" class="modal-backdrop hidden" role="dialog" aria-modal="true" aria-labelledby="historyModalTitle">
+    <div class="modal-card modal-xl">
+      <div class="modal-header">
+        <div>
+          <span class="badge badge-brand">Riwayat Operasional</span>
+          <h3 id="historyModalTitle">History SPK Harian &amp; Permintaan ITR</h3>
+        </div>
+        <button type="button" id="btnCloseHistoryModal" class="btn-icon" aria-label="Tutup dialog history">&times;</button>
+      </div>
+      <div class="modal-body">
+        <div id="historyFeedback" class="auth-feedback hidden" role="status" aria-live="polite"></div>
+
+        <div class="admin-tabs" role="tablist" aria-label="Pilih tab history">
+          <button type="button" role="tab" class="history-tab active" data-history-tab="itr" aria-selected="true">History Permintaan ITR</button>
+          <button type="button" role="tab" class="history-tab" data-history-tab="spk" aria-selected="false">History SPK Harian</button>
+        </div>
+
+        <!-- Tab History Permintaan ITR -->
+        <div id="historyPaneItr" class="history-pane">
+          <div class="table-responsive modal-table-scroll">
+            <table class="modal-table">
+              <thead>
+                <tr>
+                  <th scope="col">Tanggal SPK</th>
+                  <th scope="col">Versi BOM</th>
+                  <th scope="col">Stock PRD / WHS</th>
+                  <th scope="col" class="text-right">Item ITR</th>
+                  <th scope="col">Disimpan Oleh</th>
+                  <th scope="col" class="text-right">Aksi</th>
+                </tr>
+              </thead>
+              <tbody id="historyItrTableBody">
+                <tr><td colspan="6" class="empty-state">Belum ada riwayat permintaan ITR tersimpan.</td></tr>
+              </tbody>
+            </table>
+          </div>
+
+          <!-- Panel Detail Item History ITR -->
+          <div id="historyItrDetailBox" class="history-detail-box hidden">
+            <div class="history-detail-head">
+              <strong id="historyItrDetailTitle">Detail Permintaan ITR</strong>
+              <button type="button" id="btnCloseItrDetail" class="btn btn-sm btn-outline">Tutup Detail</button>
+            </div>
+            <div class="table-responsive" style="max-height: 28vh;">
+              <table class="modal-table">
+                <thead>
+                  <tr>
+                    <th scope="col">Kode SAP</th>
+                    <th scope="col">Bahan Baku</th>
+                    <th scope="col">Satuan</th>
+                    <th scope="col" class="text-right">Kebutuhan</th>
+                    <th scope="col" class="text-right">Stock PRD</th>
+                    <th scope="col" class="text-right">Stock WHS</th>
+                    <th scope="col" class="text-right">Final ITR</th>
+                  </tr>
+                </thead>
+                <tbody id="historyItrDetailBody"></tbody>
+              </table>
+            </div>
+          </div>
+        </div>
+
+        <!-- Tab History SPK Harian -->
+        <div id="historyPaneSpk" class="history-pane hidden">
+          <div class="table-responsive modal-table-scroll">
+            <table class="modal-table">
+              <thead>
+                <tr>
+                  <th scope="col">Tanggal SPK</th>
+                  <th scope="col" class="text-right">Total Box</th>
+                  <th scope="col">Rincian Varian</th>
+                  <th scope="col" class="text-right">Aksi</th>
+                </tr>
+              </thead>
+              <tbody id="historySpkTableBody">
+                <tr><td colspan="4" class="empty-state">Belum ada riwayat SPK tersimpan.</td></tr>
+              </tbody>
+            </table>
+          </div>
         </div>
       </div>
     </div>

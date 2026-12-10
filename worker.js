@@ -758,6 +758,42 @@ export default {
       }
     }
 
+    // Bulk Import BOM dari file CSV Web (/api/bom/import)
+    if (url.pathname === '/api/bom/import' && request.method === 'POST') {
+      if (!env.DB) {
+        return jsonResponse({ ok: false, error: 'Database D1 belum terhubung.' }, 503);
+      }
+      try {
+        const body = await request.json();
+        const versionId = Number(body.versionId) || 1;
+        const replaceAll = body.replaceAll !== false;
+        const items = Array.isArray(body.items) ? body.items : [];
+
+        const validItems = items
+          .map((it) => ({
+            varianKue: String(it.varianKue || '').trim().toUpperCase(),
+            bahanBaku: String(it.bahanBaku || '').trim().toUpperCase(),
+            satuan: String(it.satuan || 'KG').trim().toUpperCase(),
+            qtyPerBox: Number(it.qtyPerBox) || 0
+          }))
+          .filter((it) => it.varianKue && it.bahanBaku && it.qtyPerBox > 0);
+
+        if (validItems.length === 0) {
+          return jsonResponse({ ok: false, error: 'Tidak ada baris BOM valid untuk diimport.' }, 400);
+        }
+
+        await ensureBomTableAndSeed(env.DB);
+        if (replaceAll) {
+          await env.DB.prepare('DELETE FROM bom WHERE version_id = ?1').bind(versionId).run();
+        }
+        await insertBomBatch(env.DB, validItems, versionId);
+
+        return jsonResponse({ ok: true, importedCount: validItems.length, versionId });
+      } catch (err) {
+        return jsonResponse({ ok: false, error: err.message }, 500);
+      }
+    }
+
     // 3. POST /api/bom -> Tambah / Update baris resep BOM pada versi terpilih di Cloudflare D1
     if (url.pathname === '/api/bom' && request.method === 'POST') {
       if (!env.DB) {
@@ -906,6 +942,88 @@ export default {
           }
           await env.DB.prepare('DELETE FROM spk_produksi WHERE spk_date = ?1').bind(spkDate).run();
           return jsonResponse({ ok: true, deletedDate: spkDate });
+        }
+      } catch (err) {
+        return jsonResponse({ ok: false, error: err.message }, 500);
+      }
+    }
+
+    // 6. GET, POST, DELETE /api/itr-history -> History Permintaan ITR per Tanggal di Cloudflare D1
+    if (url.pathname === '/api/itr-history') {
+      if (!env.DB) {
+        return jsonResponse({ ok: true, d1Bound: false, records: [] });
+      }
+      try {
+        await env.DB.prepare(
+          `CREATE TABLE IF NOT EXISTS itr_requests (
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            spk_date TEXT NOT NULL,
+            bom_name TEXT NOT NULL,
+            prd_date TEXT NOT NULL,
+            wrh_date TEXT NOT NULL,
+            total_items INTEGER NOT NULL DEFAULT 0,
+            need_itr_count INTEGER NOT NULL DEFAULT 0,
+            created_by TEXT NOT NULL DEFAULT 'User',
+            items_json TEXT NOT NULL,
+            created_at TEXT DEFAULT (datetime('now'))
+          )`
+        ).run();
+
+        if (request.method === 'GET') {
+          const { results } = await env.DB.prepare(
+            `SELECT
+              id,
+              spk_date AS spkDate,
+              bom_name AS bomName,
+              prd_date AS prdDate,
+              wrh_date AS wrhDate,
+              total_items AS totalItems,
+              need_itr_count AS needItrCount,
+              created_by AS createdBy,
+              items_json AS itemsJson,
+              created_at AS createdAt
+            FROM itr_requests
+            ORDER BY spk_date DESC, id DESC
+            LIMIT 100`
+          ).all();
+          const records = (results || []).map((r) => ({
+            ...r,
+            items: (() => {
+              try { return JSON.parse(r.itemsJson || '[]'); } catch (e) { return []; }
+            })()
+          }));
+          return jsonResponse({ ok: true, d1Bound: true, records });
+        }
+
+        if (request.method === 'POST') {
+          const body = await request.json();
+          const spkDate = String(body.spkDate || '').trim();
+          const bomName = String(body.bomName || 'BOM 1').trim();
+          const prdDate = String(body.prdDate || '').trim();
+          const wrhDate = String(body.wrhDate || '').trim();
+          const createdBy = String(body.createdBy || 'User').trim();
+          const items = Array.isArray(body.items) ? body.items : [];
+          const needItrCount = items.filter((it) => Number(it.finalItr) > 0).length;
+
+          if (!spkDate || items.length === 0) {
+            return jsonResponse({ ok: false, error: 'Data permintaan ITR tidak boleh kosong.' }, 400);
+          }
+
+          const inserted = await env.DB.prepare(
+            `INSERT INTO itr_requests (spk_date, bom_name, prd_date, wrh_date, total_items, need_itr_count, created_by, items_json)
+             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8)`
+          )
+            .bind(spkDate, bomName, prdDate, wrhDate, items.length, needItrCount, createdBy, JSON.stringify(items))
+            .run();
+
+          return jsonResponse({ ok: true, id: inserted.meta?.last_row_id });
+        }
+
+        if (request.method === 'DELETE') {
+          const id = Number(url.searchParams.get('id'));
+          if (!id) return jsonResponse({ ok: false, error: 'ID history tidak valid.' }, 400);
+          await env.DB.prepare('DELETE FROM itr_requests WHERE id = ?1').bind(id).run();
+          return jsonResponse({ ok: true });
         }
       } catch (err) {
         return jsonResponse({ ok: false, error: err.message }, 500);

@@ -36,6 +36,7 @@ const LOCAL_BOM_VERSIONS_KEY = 'agrinesia_itr_bom_versions';
 const LOCAL_BOM_ITEMS_KEY = 'agrinesia_itr_bom_items_by_ver';
 const LOCAL_FINALS_KEY = 'agrinesia_itr_final_adjusts';
 const LOCAL_SPK_D1_KEY = 'agrinesia_itr_spk_saved';
+const LOCAL_ITR_HISTORY_KEY = 'agrinesia_itr_request_history';
 
 const DEFAULT_CLIENT_CONFIG = {
   portal: {
@@ -44,6 +45,7 @@ const DEFAULT_CLIENT_CONFIG = {
     allowSelfRegister: true
   },
   menus: [
+    { key: 'history', label: 'History', enabled: true },
     { key: 'bom_db', label: 'Kelola BOM', enabled: true },
     { key: 'sync', label: 'Tarik Ulang Semua', enabled: true }
   ],
@@ -964,6 +966,382 @@ function openBomDbModal() {
 }
 
 // =========================================================
+// 4B. PURE WEB BOM IMPORT CSV & DOWNLOAD FORMAT + HISTORY SPK / ITR
+// =========================================================
+function downloadBomTemplateCsv() {
+  const lines = [
+    'Varian Kue,Bahan Baku / Kode SAP,Satuan,Qty per Box',
+    'LAPIS TRIPLE CHOCOLATE,MINYAK NABATI,LITER,0.0365',
+    'LAPIS TRIPLE CHOCOLATE,TEPUNG TERIGU,KG,0.042',
+    'LAPIS KEJU,KEJU CHEDDAR GRADE B,KG,0.025',
+    'LAPIS BROWNIES,BOX CKT BROWNIES,PCS,1'
+  ];
+  const blob = new Blob(['\uFEFF' + lines.join('\r\n')], { type: 'text/csv;charset=utf-8;' });
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement('a');
+  a.href = url;
+  a.download = 'Format_Import_BOM_Agrinesia.csv';
+  document.body.appendChild(a);
+  a.click();
+  document.body.removeChild(a);
+  URL.revokeObjectURL(url);
+}
+
+function parseBomCsvText(text) {
+  const cleanText = String(text || '').replace(/^\uFEFF/, '');
+  const lines = cleanText.split(/\r?\n/).map((l) => l.trim()).filter(Boolean);
+  if (lines.length === 0) return [];
+
+  // Deteksi delimiter: titik koma (Excel Indonesia) atau koma
+  const firstLine = lines[0];
+  const delimiter = (firstLine.match(/;/g) || []).length > (firstLine.match(/,/g) || []).length ? ';' : ',';
+
+  function splitRow(line) {
+    const out = [];
+    let cur = '';
+    let inQuotes = false;
+    for (let i = 0; i < line.length; i++) {
+      const ch = line[i];
+      if (ch === '"') {
+        if (inQuotes && line[i + 1] === '"') {
+          cur += '"';
+          i++;
+        } else {
+          inQuotes = !inQuotes;
+        }
+      } else if (ch === delimiter && !inQuotes) {
+        out.push(cur.trim());
+        cur = '';
+      } else {
+        cur += ch;
+      }
+    }
+    out.push(cur.trim());
+    return out;
+  }
+
+  const parsed = [];
+  lines.forEach((line, idx) => {
+    const cols = splitRow(line);
+    if (cols.length < 4) return;
+    const vk = cols[0].toUpperCase();
+    const bb = cols[1].toUpperCase();
+    const sat = (cols[2] || 'KG').toUpperCase();
+    let qtyRaw = cols[3].trim();
+    if (idx === 0 && (vk.includes('VARIAN') || bb.includes('BAHAN') || qtyRaw.toUpperCase().includes('QTY'))) {
+      return;
+    }
+    if (qtyRaw.includes(',') && !qtyRaw.includes('.')) {
+      qtyRaw = qtyRaw.replace(',', '.');
+    } else if (qtyRaw.includes(',') && qtyRaw.includes('.')) {
+      qtyRaw = qtyRaw.lastIndexOf(',') > qtyRaw.lastIndexOf('.') ? qtyRaw.replace(/\./g, '').replace(',', '.') : qtyRaw.replace(/,/g, '');
+    }
+    const qtyPerBox = parseFloat(qtyRaw);
+    if (vk && bb && !isNaN(qtyPerBox) && qtyPerBox > 0) {
+      parsed.push({ varianKue: vk, bahanBaku: bb, satuan: sat, qtyPerBox });
+    }
+  });
+  return parsed;
+}
+
+function showHistoryFeedback(msg, isError = false) {
+  const box = document.getElementById('historyFeedback');
+  if (!box) return;
+  box.textContent = msg;
+  box.className = `auth-feedback ${isError ? 'is-error' : 'is-success'}`;
+  box.classList.remove('hidden');
+}
+
+function getLocalItrHistory() {
+  try {
+    return JSON.parse(localStorage.getItem(LOCAL_ITR_HISTORY_KEY) || '[]');
+  } catch (e) {
+    return [];
+  }
+}
+
+function saveLocalItrHistory(list) {
+  try {
+    localStorage.setItem(LOCAL_ITR_HISTORY_KEY, JSON.stringify(list));
+  } catch (e) {}
+}
+
+async function saveCurrentItrHistory() {
+  const activeVer = state.bomVersions.find((v) => Number(v.id) === state.activeBomVersionId);
+  const bomName = activeVer ? activeVer.name : `BOM ${state.activeBomVersionId}`;
+  const createdBy = state.currentUser?.fullName || 'User';
+
+  const items = state.computedRows.map((r) => ({
+    kodeSap: r.kodeSap,
+    bahanBaku: r.bahanBaku,
+    satuan: r.satuan,
+    totalKebutuhan: Number(r.totalKebutuhan.toFixed(3)),
+    stokProduksi: Number(r.stokProduksi.toFixed(2)),
+    stokGudang: Number(r.stokGudang.toFixed(2)),
+    bulky: r.bulky,
+    perluItr: r.perluItr,
+    finalItr: r.finalItr
+  }));
+
+  const needItrCount = items.filter((it) => Number(it.finalItr) > 0).length;
+  const payload = {
+    spkDate: state.spkDate,
+    bomName,
+    prdDate: state.prdDate,
+    wrhDate: state.wrhDate,
+    totalItems: items.length,
+    needItrCount,
+    createdBy,
+    items,
+    createdAt: new Date().toLocaleString('id-ID')
+  };
+
+  const btn = document.getElementById('btnSaveItrHistory');
+  const orig = btn?.textContent || 'Simpan Permintaan ITR';
+  if (btn) {
+    btn.disabled = true;
+    btn.textContent = 'Menyimpan...';
+  }
+
+  try {
+    if (window.location.protocol.startsWith('http')) {
+      const resp = await fetch('/api/itr-history', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(payload)
+      });
+      if (resp.ok) {
+        const data = await resp.json();
+        if (data.ok && data.id) payload.id = data.id;
+      }
+    }
+
+    const localList = getLocalItrHistory();
+    localList.unshift({ id: payload.id || Date.now(), ...payload });
+    saveLocalItrHistory(localList.slice(0, 100));
+
+    // Sekaligus simpan SPK hari tersebut ke history SPK
+    const spkSaved = JSON.parse(localStorage.getItem(LOCAL_SPK_D1_KEY) || '{}');
+    spkSaved[state.spkDate] = { ...state.spkQuantities };
+    localStorage.setItem(LOCAL_SPK_D1_KEY, JSON.stringify(spkSaved));
+    if (window.location.protocol.startsWith('http')) {
+      const spkItems = Object.entries(state.spkQuantities).map(([varianKue, qtyBox]) => ({ varianKue, qtyBox }));
+      fetch('/api/spk', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ spkDate: state.spkDate, items: spkItems })
+      }).catch(() => {});
+    }
+
+    if (btn) btn.textContent = 'Tersimpan di History';
+    setTimeout(() => {
+      if (btn) btn.textContent = orig;
+    }, 2000);
+  } catch (err) {
+    alert('Gagal menyimpan history ITR: ' + err.message);
+    if (btn) btn.textContent = orig;
+  } finally {
+    if (btn) btn.disabled = false;
+  }
+}
+
+async function renderHistoryItrTable() {
+  const tbody = document.getElementById('historyItrTableBody');
+  document.getElementById('historyItrDetailBox')?.classList.add('hidden');
+  let records = getLocalItrHistory();
+
+  if (window.location.protocol.startsWith('http')) {
+    try {
+      const resp = await fetch('/api/itr-history');
+      if (resp.ok) {
+        const data = await resp.json();
+        if (data.ok && data.d1Bound && Array.isArray(data.records)) {
+          records = data.records;
+        }
+      }
+    } catch (e) {}
+  }
+
+  if (records.length === 0) {
+    tbody.innerHTML = `<tr><td colspan="6" class="empty-state">Belum ada riwayat permintaan ITR tersimpan. Klik "Simpan Permintaan ITR" di Step 3.</td></tr>`;
+    return;
+  }
+
+  tbody.innerHTML = records
+    .map(
+      (rec) => `
+      <tr>
+        <td><strong>${formatIsoReadable(rec.spkDate)}</strong></td>
+        <td><span class="badge badge-brand">${rec.bomName}</span></td>
+        <td>PRD: ${formatIsoReadable(rec.prdDate)} | WHS: ${formatIsoReadable(rec.wrhDate)}</td>
+        <td class="text-right"><strong>${rec.needItrCount} item</strong></td>
+        <td>${rec.createdBy}<span class="admin-user-email">${rec.createdAt || ''}</span></td>
+        <td class="text-right">
+          <div class="admin-inline-actions">
+            <button type="button" class="btn btn-sm btn-outline js-hist-detail" data-id="${rec.id}">Detail</button>
+            <button type="button" class="btn btn-sm btn-outline js-hist-csv" data-id="${rec.id}">CSV</button>
+            <button type="button" class="btn btn-sm btn-ghost js-hist-del" data-id="${rec.id}">Hapus</button>
+          </div>
+        </td>
+      </tr>
+    `
+    )
+    .join('');
+
+  tbody.querySelectorAll('.js-hist-detail').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      const rec = records.find((r) => String(r.id) === String(btn.getAttribute('data-id')));
+      if (!rec) return;
+      document.getElementById('historyItrDetailTitle').textContent = `Detail Permintaan ITR: SPK ${formatIsoReadable(rec.spkDate)} (${rec.bomName})`;
+      const detailBody = document.getElementById('historyItrDetailBody');
+      const needed = (rec.items || []).filter((it) => Number(it.finalItr) > 0);
+      const showRows = needed.length > 0 ? needed : rec.items || [];
+      detailBody.innerHTML = showRows
+        .map(
+          (it) => `
+          <tr>
+            <td><span class="sap-code">${it.kodeSap}</span></td>
+            <td>${it.bahanBaku}</td>
+            <td>${it.satuan}</td>
+            <td class="text-right">${formatNum(it.totalKebutuhan, 3)}</td>
+            <td class="text-right">${formatNum(it.stokProduksi, 2)}</td>
+            <td class="text-right">${formatNum(it.stokGudang, 2)}</td>
+            <td class="text-right"><strong>${formatNum(it.finalItr, 2)}</strong></td>
+          </tr>
+        `
+        )
+        .join('');
+      document.getElementById('historyItrDetailBox').classList.remove('hidden');
+    });
+  });
+
+  tbody.querySelectorAll('.js-hist-csv').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      const rec = records.find((r) => String(r.id) === String(btn.getAttribute('data-id')));
+      if (!rec) return;
+      const headers = ['Kode SAP', 'Bahan Baku', 'Satuan', 'Kebutuhan', 'Stock PRD', 'Stock WHS', 'Saran ITR', 'Final ITR'];
+      const lines = [
+        `"HISTORY PERMINTAAN ITR - SPK ${rec.spkDate} (${rec.bomName})"`,
+        headers.join(','),
+        ...(rec.items || []).map((it) =>
+          [`"${it.kodeSap}"`, `"${it.bahanBaku}"`, `"${it.satuan}"`, it.totalKebutuhan, it.stokProduksi, it.stokGudang, it.perluItr, it.finalItr].join(',')
+        )
+      ];
+      const blob = new Blob([lines.join('\r\n')], { type: 'text/csv;charset=utf-8;' });
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement('a');
+      a.href = url;
+      a.download = `History_ITR_${rec.spkDate}.csv`;
+      document.body.appendChild(a);
+      a.click();
+      document.body.removeChild(a);
+      URL.revokeObjectURL(url);
+    });
+  });
+
+  tbody.querySelectorAll('.js-hist-del').forEach((btn) => {
+    btn.addEventListener('click', async () => {
+      const id = Number(btn.getAttribute('data-id'));
+      if (window.location.protocol.startsWith('http')) {
+        await fetch(`/api/itr-history?id=${id}`, { method: 'DELETE' }).catch(() => {});
+      }
+      saveLocalItrHistory(getLocalItrHistory().filter((r) => Number(r.id) !== id));
+      showHistoryFeedback('Riwayat permintaan ITR dihapus.');
+      renderHistoryItrTable();
+    });
+  });
+}
+
+async function renderHistorySpkTable() {
+  const tbody = document.getElementById('historySpkTableBody');
+  let schedules = {};
+  try {
+    schedules = JSON.parse(localStorage.getItem(LOCAL_SPK_D1_KEY) || '{}');
+  } catch (e) {}
+
+  if (window.location.protocol.startsWith('http')) {
+    try {
+      const resp = await fetch('/api/spk');
+      if (resp.ok) {
+        const data = await resp.json();
+        if (data.ok && data.d1Bound && data.schedules) {
+          schedules = { ...schedules, ...data.schedules };
+        }
+      }
+    } catch (e) {}
+  }
+
+  const dates = Object.keys(schedules).sort().reverse();
+  if (dates.length === 0) {
+    tbody.innerHTML = `<tr><td colspan="4" class="empty-state">Belum ada riwayat SPK tersimpan. Klik "Simpan SPK" di Step 1.</td></tr>`;
+    return;
+  }
+
+  tbody.innerHTML = dates
+    .map((iso) => {
+      const map = schedules[iso] || {};
+      const entries = Object.entries(map).filter(([, qty]) => Number(qty) > 0);
+      const totalBox = entries.reduce((sum, [, qty]) => sum + Number(qty), 0);
+      const summary = entries.map(([v, q]) => `${v}: ${formatNum(q, 0)}`).join(', ') || '0 Box';
+      return `
+        <tr>
+          <td><strong>${formatIsoReadable(iso)}</strong></td>
+          <td class="text-right"><strong>${formatNum(totalBox, 0)} Box</strong></td>
+          <td style="font-size:12px;color:var(--text-secondary);">${summary}</td>
+          <td class="text-right">
+            <div class="admin-inline-actions">
+              <button type="button" class="btn btn-sm btn-outline js-spk-load" data-date="${iso}">Muat</button>
+              <button type="button" class="btn btn-sm btn-ghost js-spk-del" data-date="${iso}">Hapus</button>
+            </div>
+          </td>
+        </tr>
+      `;
+    })
+    .join('');
+
+  tbody.querySelectorAll('.js-spk-load').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      const iso = btn.getAttribute('data-date');
+      state.spkDate = iso;
+      document.getElementById('inputSpkDate').value = iso;
+      state.spkQuantities = { ...schedules[iso] };
+      document.getElementById('spkSourceStatus').textContent = `SPK ${formatIsoReadable(iso)} (Dari History)`;
+      renderSpkGrid();
+      recalculateAndRender();
+      document.getElementById('historyModal').classList.add('hidden');
+    });
+  });
+
+  tbody.querySelectorAll('.js-spk-del').forEach((btn) => {
+    btn.addEventListener('click', async () => {
+      const iso = btn.getAttribute('data-date');
+      if (window.location.protocol.startsWith('http')) {
+        await fetch(`/api/spk?date=${encodeURIComponent(iso)}`, { method: 'DELETE' }).catch(() => {});
+      }
+      const local = JSON.parse(localStorage.getItem(LOCAL_SPK_D1_KEY) || '{}');
+      delete local[iso];
+      localStorage.setItem(LOCAL_SPK_D1_KEY, JSON.stringify(local));
+      showHistoryFeedback(`History SPK ${formatIsoReadable(iso)} dihapus.`);
+      renderHistorySpkTable();
+    });
+  });
+}
+
+function openHistoryModal(defaultTab = 'itr') {
+  document.getElementById('historyFeedback')?.classList.add('hidden');
+  document.querySelectorAll('.history-tab').forEach((b) => {
+    const active = b.getAttribute('data-history-tab') === defaultTab;
+    b.classList.toggle('active', active);
+    b.setAttribute('aria-selected', String(active));
+  });
+  document.getElementById('historyPaneItr').classList.toggle('hidden', defaultTab !== 'itr');
+  document.getElementById('historyPaneSpk').classList.toggle('hidden', defaultTab !== 'spk');
+  renderHistoryItrTable();
+  renderHistorySpkTable();
+  document.getElementById('historyModal').classList.remove('hidden');
+}
+
+// =========================================================
 // 5. LOAD ALL FLOW
 // =========================================================
 async function loadAllData() {
@@ -1507,23 +1885,72 @@ function initEvents() {
     }
   });
 
-  document.getElementById('btnSyncBomFromSheet')?.addEventListener('click', async () => {
+  // Pure Web BOM: Download Template Format & Import CSV
+  document.getElementById('btnDownloadBomTemplate')?.addEventListener('click', downloadBomTemplateCsv);
+  document.getElementById('btnImportBomCsv')?.addEventListener('click', () => {
+    document.getElementById('inputBomCsvFile')?.click();
+  });
+
+  document.getElementById('inputBomCsvFile')?.addEventListener('change', async (e) => {
+    const file = e.target.files?.[0];
+    if (!file) return;
     try {
+      const text = await file.text();
+      const items = parseBomCsvText(text);
+      if (items.length === 0) {
+        throw new Error('File CSV tidak berisi baris BOM valid. Gunakan tombol Download Format BOM.');
+      }
+      const replaceAll = document.getElementById('chkReplaceBomImport')?.checked !== false;
+
       if (state.d1Bound && window.location.protocol.startsWith('http')) {
-        const resp = await fetch('/api/bom/sync', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ versionId: state.activeBomVersionId }) });
+        const resp = await fetch('/api/bom/import', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ versionId: state.activeBomVersionId, replaceAll, items })
+        });
         const data = await resp.json();
-        if (!data.ok) throw new Error(data.error);
+        if (!data.ok) throw new Error(data.error || 'Gagal import BOM ke database.');
+        await loadBomForVersion(state.activeBomVersionId);
       } else {
         const localMap = getLocalBomItemsMap();
-        delete localMap[state.activeBomVersionId];
+        const existing = replaceAll ? [] : (localMap[state.activeBomVersionId] || [...state.bomList]);
+        const nextList = [
+          ...existing,
+          ...items.map((it, idx) => ({ id: Date.now() + idx, ...it }))
+        ];
+        localMap[state.activeBomVersionId] = nextList;
         saveLocalBomItemsMap(localMap);
+        state.bomList = nextList;
+        recalculateAndRender();
       }
-      await loadBomForVersion(state.activeBomVersionId);
-      renderBomDbModalTable();
-      showBomFeedback('Resep BOM berhasil disinkronkan dari Google Sheet.');
+      openBomDbModal();
+      showBomFeedback(`Berhasil import ${items.length} baris resep ke versi BOM aktif.`);
     } catch (err) {
       showBomFeedback(err.message, true);
+    } finally {
+      e.target.value = '';
     }
+  });
+
+  // History SPK & Permintaan ITR events
+  document.getElementById('btnSaveItrHistory')?.addEventListener('click', saveCurrentItrHistory);
+  document.getElementById('btnOpenHistory')?.addEventListener('click', () => openHistoryModal('itr'));
+  document.getElementById('btnCloseHistoryModal')?.addEventListener('click', () => {
+    document.getElementById('historyModal').classList.add('hidden');
+  });
+  document.getElementById('btnCloseItrDetail')?.addEventListener('click', () => {
+    document.getElementById('historyItrDetailBox').classList.add('hidden');
+  });
+  document.querySelectorAll('.history-tab').forEach((b) => {
+    b.addEventListener('click', () => {
+      const tab = b.getAttribute('data-history-tab');
+      document.querySelectorAll('.history-tab').forEach((x) => {
+        x.classList.toggle('active', x === b);
+        x.setAttribute('aria-selected', String(x === b));
+      });
+      document.getElementById('historyPaneItr').classList.toggle('hidden', tab !== 'itr');
+      document.getElementById('historyPaneSpk').classList.toggle('hidden', tab !== 'spk');
+    });
   });
 
   // Table filter, search, sort, export, print, reset adjust
@@ -1659,7 +2086,7 @@ function initEvents() {
   // Escape closes any open modal
   document.addEventListener('keydown', (e) => {
     if (e.key !== 'Escape') return;
-    ['bomModal', 'bomDbModal', 'masterAdminModal'].forEach((id) => {
+    ['bomModal', 'bomDbModal', 'historyModal', 'masterAdminModal'].forEach((id) => {
       document.getElementById(id)?.classList.add('hidden');
     });
   });
