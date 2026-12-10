@@ -1195,16 +1195,28 @@ function openBomDbModal() {
 }
 
 // =========================================================
-// 4B. PURE WEB BOM IMPORT CSV & DOWNLOAD FORMAT + HISTORY SPK / ITR
+// 4B. PURE WEB BOM IMPORT (EXCEL / CSV / GOOGLE SPREADSHEET) & DOWNLOAD FORMAT
 // =========================================================
-function downloadBomTemplateCsv() {
-  const lines = [
-    'Varian Kue,Bahan Baku / Kode SAP,Satuan,Qty per Box',
-    'LAPIS TRIPLE CHOCOLATE,MINYAK NABATI,LITER,0.0365',
-    'LAPIS TRIPLE CHOCOLATE,TEPUNG TERIGU,KG,0.042',
-    'LAPIS KEJU,KEJU CHEDDAR GRADE B,KG,0.025',
-    'LAPIS BROWNIES,BOX CKT BROWNIES,PCS,1'
+function downloadBomTemplateExcel() {
+  const sampleRows = [
+    ['Varian Kue', 'Bahan Baku / Kode SAP', 'Satuan', 'Qty per Box'],
+    ['LAPIS TRIPLE CHOCOLATE', 'MINYAK NABATI', 'LITER', 0.0365],
+    ['LAPIS TRIPLE CHOCOLATE', 'TEPUNG TERIGU', 'KG', 0.042],
+    ['LAPIS KEJU', 'KEJU CHEDDAR GRADE B', 'KG', 0.025],
+    ['LAPIS BROWNIES', 'BOX CKT BROWNIES', 'PCS', 1]
   ];
+
+  if (typeof window.XLSX !== 'undefined') {
+    const ws = window.XLSX.utils.aoa_to_sheet(sampleRows);
+    ws['!cols'] = [{ wch: 26 }, { wch: 28 }, { wch: 12 }, { wch: 15 }];
+    const wb = window.XLSX.utils.book_new();
+    window.XLSX.utils.book_append_sheet(wb, ws, 'BOM');
+    window.XLSX.writeFile(wb, 'Format_Import_BOM_Agrinesia.xlsx');
+    return;
+  }
+
+  // Fallback CSV jika library Excel offline
+  const lines = sampleRows.map((r) => r.join(','));
   const blob = new Blob(['\uFEFF' + lines.join('\r\n')], { type: 'text/csv;charset=utf-8;' });
   const url = URL.createObjectURL(blob);
   const a = document.createElement('a');
@@ -1216,12 +1228,69 @@ function downloadBomTemplateCsv() {
   URL.revokeObjectURL(url);
 }
 
+function parseBomNumber(raw) {
+  if (typeof raw === 'number' && !isNaN(raw)) return raw;
+  let qtyRaw = String(raw ?? '').trim();
+  if (!qtyRaw) return NaN;
+  if (qtyRaw.includes(',') && !qtyRaw.includes('.')) {
+    qtyRaw = qtyRaw.replace(',', '.');
+  } else if (qtyRaw.includes(',') && qtyRaw.includes('.')) {
+    qtyRaw = qtyRaw.lastIndexOf(',') > qtyRaw.lastIndexOf('.') ? qtyRaw.replace(/\./g, '').replace(',', '.') : qtyRaw.replace(/,/g, '');
+  }
+  return parseFloat(qtyRaw);
+}
+
+function parseBomMatrixRows(matrix) {
+  if (!Array.isArray(matrix) || matrix.length === 0) return [];
+
+  let colVar = 0;
+  let colMat = 1;
+  let colSat = 2;
+  let colQty = 3;
+  let startRow = 0;
+
+  // Deteksi header otomatis (mendukung tambahan kolom No atau urutan kolom fleksibel)
+  for (let r = 0; r < Math.min(matrix.length, 5); r++) {
+    const row = (matrix[r] || []).map((c) => String(c ?? '').trim().toUpperCase());
+    const idxVar = row.findIndex((h) => h.includes('VARIAN') || h.includes('PRODUK') || h.includes('CAKE'));
+    const idxMat = row.findIndex((h) => h.includes('BAHAN') || h.includes('MATERIAL') || h.includes('KODE SAP') || h.includes('RMPM'));
+    const idxQty = row.findIndex((h) => h.includes('QTY') || h.includes('GRAMASI') || h.includes('PER BOX') || h.includes('KEBUTUHAN'));
+    const idxSat = row.findIndex((h) => h.includes('SATUAN') || h.includes('UOM') || h === 'UNIT');
+
+    if (idxVar !== -1 && idxMat !== -1 && idxQty !== -1) {
+      colVar = idxVar;
+      colMat = idxMat;
+      colQty = idxQty;
+      colSat = idxSat !== -1 ? idxSat : -1;
+      startRow = r + 1;
+      break;
+    }
+  }
+
+  const parsed = [];
+  for (let r = startRow; r < matrix.length; r++) {
+    const cols = matrix[r] || [];
+    const vk = String(cols[colVar] ?? '').trim().toUpperCase();
+    const bb = String(cols[colMat] ?? '').trim().toUpperCase();
+    const sat = colSat >= 0 ? String(cols[colSat] ?? '').trim().toUpperCase() || 'KG' : 'KG';
+    const qtyRaw = cols[colQty];
+
+    if (r === 0 && (vk.includes('VARIAN') || bb.includes('BAHAN') || String(qtyRaw ?? '').toUpperCase().includes('QTY'))) {
+      continue;
+    }
+    const qtyPerBox = parseBomNumber(qtyRaw);
+    if (vk && bb && !isNaN(qtyPerBox) && qtyPerBox > 0) {
+      parsed.push({ varianKue: vk, bahanBaku: bb, satuan: sat, qtyPerBox });
+    }
+  }
+  return parsed;
+}
+
 function parseBomCsvText(text) {
   const cleanText = String(text || '').replace(/^\uFEFF/, '');
   const lines = cleanText.split(/\r?\n/).map((l) => l.trim()).filter(Boolean);
   if (lines.length === 0) return [];
 
-  // Deteksi delimiter: titik koma (Excel Indonesia) atau koma
   const firstLine = lines[0];
   const delimiter = (firstLine.match(/;/g) || []).length > (firstLine.match(/,/g) || []).length ? ';' : ',';
 
@@ -1249,28 +1318,101 @@ function parseBomCsvText(text) {
     return out;
   }
 
-  const parsed = [];
-  lines.forEach((line, idx) => {
-    const cols = splitRow(line);
-    if (cols.length < 4) return;
-    const vk = cols[0].toUpperCase();
-    const bb = cols[1].toUpperCase();
-    const sat = (cols[2] || 'KG').toUpperCase();
-    let qtyRaw = cols[3].trim();
-    if (idx === 0 && (vk.includes('VARIAN') || bb.includes('BAHAN') || qtyRaw.toUpperCase().includes('QTY'))) {
-      return;
+  return parseBomMatrixRows(lines.map(splitRow));
+}
+
+function fetchBomFromGoogleSheetUrl(rawUrl, optionalSheetName = '') {
+  const trimmed = String(rawUrl || '').trim();
+  const idMatch = trimmed.match(/\/spreadsheets\/d\/([a-zA-Z0-9-_]+)/) || (/^[a-zA-Z0-9-_]{25,}$/.test(trimmed) ? [null, trimmed] : null);
+  if (!idMatch) {
+    return Promise.reject(new Error('Link Google Spreadsheet tidak valid.'));
+  }
+  const spreadsheetId = idMatch[1];
+  const gidMatch = trimmed.match(/[?&#]gid=(\d+)/);
+  const gid = gidMatch ? gidMatch[1] : '';
+  const tabName = String(optionalSheetName || '').trim();
+
+  return new Promise((resolve, reject) => {
+    const callbackName = `__gvizBom_${Date.now()}_${++jsonpCounter}`;
+    const script = document.createElement('script');
+    let timer = null;
+
+    function cleanup() {
+      if (timer) clearTimeout(timer);
+      delete window[callbackName];
+      if (script.parentNode) script.parentNode.removeChild(script);
     }
-    if (qtyRaw.includes(',') && !qtyRaw.includes('.')) {
-      qtyRaw = qtyRaw.replace(',', '.');
-    } else if (qtyRaw.includes(',') && qtyRaw.includes('.')) {
-      qtyRaw = qtyRaw.lastIndexOf(',') > qtyRaw.lastIndexOf('.') ? qtyRaw.replace(/\./g, '').replace(',', '.') : qtyRaw.replace(/,/g, '');
-    }
-    const qtyPerBox = parseFloat(qtyRaw);
-    if (vk && bb && !isNaN(qtyPerBox) && qtyPerBox > 0) {
-      parsed.push({ varianKue: vk, bahanBaku: bb, satuan: sat, qtyPerBox });
-    }
+
+    window[callbackName] = function (response) {
+      cleanup();
+      if (!response || response.status === 'error') {
+        const msg = response?.errors?.[0]?.detailed_message || 'Google Spreadsheet tidak dapat diakses. Pastikan akses berbagi sudah Publik (Viewer).';
+        reject(new Error(msg));
+        return;
+      }
+      const table = response.table;
+      const matrix = [];
+      if (table?.cols?.some((c) => c && c.label)) {
+        matrix.push(table.cols.map((c) => (c?.label || '').trim()));
+      }
+      (table?.rows || []).forEach((row) => {
+        matrix.push(
+          (row.c || []).map((cell) => {
+            if (!cell) return '';
+            if (cell.v !== null && cell.v !== undefined) return cell.v;
+            return cell.f || '';
+          })
+        );
+      });
+      resolve(matrix);
+    };
+
+    timer = setTimeout(() => {
+      cleanup();
+      reject(new Error('Timeout membaca Google Spreadsheet.'));
+    }, 15000);
+
+    const tqx = `responseHandler:${callbackName}`;
+    let url = `https://docs.google.com/spreadsheets/d/${spreadsheetId}/gviz/tq?tqx=${encodeURIComponent(tqx)}`;
+    if (tabName) url += `&sheet=${encodeURIComponent(tabName)}`;
+    else if (gid) url += `&gid=${encodeURIComponent(gid)}`;
+    url += `&_=${Date.now()}`;
+
+    script.src = url;
+    script.onerror = () => {
+      cleanup();
+      reject(new Error('Gagal mengakses Google Spreadsheet. Pastikan link benar dan akses sudah Viewer.'));
+    };
+    document.head.appendChild(script);
   });
-  return parsed;
+}
+
+async function importBomItemsToActiveVersion(items, sourceLabel) {
+  if (!items || items.length === 0) {
+    throw new Error('Tidak ditemukan baris BOM valid (pastikan ada kolom Varian Kue, Bahan Baku, Satuan, dan Qty per Box).');
+  }
+  const replaceAll = document.getElementById('chkReplaceBomImport')?.checked !== false;
+
+  if (state.d1Bound && window.location.protocol.startsWith('http')) {
+    const resp = await fetch('/api/bom/import', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ versionId: state.activeBomVersionId, replaceAll, items })
+    });
+    const data = await resp.json();
+    if (!data.ok) throw new Error(data.error || 'Gagal import BOM ke database.');
+    await loadBomForVersion(state.activeBomVersionId);
+  } else {
+    const localMap = getLocalBomItemsMap();
+    const existing = replaceAll ? [] : localMap[state.activeBomVersionId] || [...state.bomList];
+    const nextList = [...existing, ...items.map((it, idx) => ({ id: Date.now() + idx, ...it }))];
+    localMap[state.activeBomVersionId] = nextList;
+    saveLocalBomItemsMap(localMap);
+    state.bomList = nextList;
+    recalculateAndRender();
+  }
+  openBomDbModal();
+  showBomFeedback(`Berhasil import ${items.length} baris resep dari ${sourceLabel}.`);
 }
 
 function showHistoryFeedback(msg, isError = false) {
@@ -2132,50 +2274,61 @@ function initEvents() {
     }
   });
 
-  // Pure Web BOM: Download Template Format & Import CSV
-  document.getElementById('btnDownloadBomTemplate')?.addEventListener('click', downloadBomTemplateCsv);
-  document.getElementById('btnImportBomCsv')?.addEventListener('click', () => {
-    document.getElementById('inputBomCsvFile')?.click();
+  // Pure Web BOM: Download Format (.xlsx), Import Excel/CSV, dan Import Google Spreadsheet
+  document.getElementById('btnDownloadBomTemplate')?.addEventListener('click', downloadBomTemplateExcel);
+  document.getElementById('btnImportBomExcel')?.addEventListener('click', () => {
+    document.getElementById('inputBomExcelFile')?.click();
   });
 
-  document.getElementById('inputBomCsvFile')?.addEventListener('change', async (e) => {
+  document.getElementById('inputBomExcelFile')?.addEventListener('change', async (e) => {
     const file = e.target.files?.[0];
     if (!file) return;
     try {
-      const text = await file.text();
-      const items = parseBomCsvText(text);
-      if (items.length === 0) {
-        throw new Error('File CSV tidak berisi baris BOM valid. Gunakan tombol Download Format BOM.');
-      }
-      const replaceAll = document.getElementById('chkReplaceBomImport')?.checked !== false;
-
-      if (state.d1Bound && window.location.protocol.startsWith('http')) {
-        const resp = await fetch('/api/bom/import', {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ versionId: state.activeBomVersionId, replaceAll, items })
-        });
-        const data = await resp.json();
-        if (!data.ok) throw new Error(data.error || 'Gagal import BOM ke database.');
-        await loadBomForVersion(state.activeBomVersionId);
+      const lowerName = file.name.toLowerCase();
+      let items = [];
+      if (lowerName.endsWith('.xlsx') || lowerName.endsWith('.xls')) {
+        if (typeof window.XLSX === 'undefined') {
+          throw new Error('Library pembaca Excel belum termuat. Refresh halaman lalu coba lagi.');
+        }
+        const buf = await file.arrayBuffer();
+        const wb = window.XLSX.read(buf, { type: 'array' });
+        const firstSheet = wb.Sheets[wb.SheetNames[0]];
+        const matrix = window.XLSX.utils.sheet_to_json(firstSheet, { header: 1, defval: '' });
+        items = parseBomMatrixRows(matrix);
       } else {
-        const localMap = getLocalBomItemsMap();
-        const existing = replaceAll ? [] : (localMap[state.activeBomVersionId] || [...state.bomList]);
-        const nextList = [
-          ...existing,
-          ...items.map((it, idx) => ({ id: Date.now() + idx, ...it }))
-        ];
-        localMap[state.activeBomVersionId] = nextList;
-        saveLocalBomItemsMap(localMap);
-        state.bomList = nextList;
-        recalculateAndRender();
+        const text = await file.text();
+        items = parseBomCsvText(text);
       }
-      openBomDbModal();
-      showBomFeedback(`Berhasil import ${items.length} baris resep ke versi BOM aktif.`);
+      await importBomItemsToActiveVersion(items, `file ${file.name}`);
     } catch (err) {
       showBomFeedback(err.message, true);
     } finally {
       e.target.value = '';
+    }
+  });
+
+  document.getElementById('btnImportBomGsheet')?.addEventListener('click', async () => {
+    const urlInput = document.getElementById('inputBomGsheetUrl');
+    const tabInput = document.getElementById('inputBomGsheetTab');
+    const btn = document.getElementById('btnImportBomGsheet');
+    const urlVal = (urlInput?.value || '').trim();
+    const tabVal = (tabInput?.value || '').trim();
+    if (!urlVal) {
+      showBomFeedback('Tempel link Google Spreadsheet terlebih dahulu.', true);
+      return;
+    }
+    const origLabel = btn.textContent;
+    btn.disabled = true;
+    btn.textContent = 'Mengimpor...';
+    try {
+      const matrix = await fetchBomFromGoogleSheetUrl(urlVal, tabVal);
+      const items = parseBomMatrixRows(matrix);
+      await importBomItemsToActiveVersion(items, tabVal ? `Google Sheet (${tabVal})` : 'Google Spreadsheet');
+    } catch (err) {
+      showBomFeedback(err.message, true);
+    } finally {
+      btn.disabled = false;
+      btn.textContent = origLabel;
     }
   });
 

@@ -375,17 +375,24 @@
           </div>
         </form>
 
-        <!-- Import BOM CSV & Download Template Format -->
+        <!-- Import BOM Excel / CSV / Google Spreadsheet & Download Format -->
         <div class="bom-import-bar">
-          <div class="bom-import-left">
-            <button type="button" id="btnDownloadBomTemplate" class="btn btn-sm btn-outline">Download Format BOM (.csv)</button>
-            <button type="button" id="btnImportBomCsv" class="btn btn-sm btn-cta">Import BOM (.csv)</button>
-            <input type="file" id="inputBomCsvFile" accept=".csv,.txt" class="hidden" />
+          <div class="bom-import-row">
+            <div class="bom-import-left">
+              <button type="button" id="btnDownloadBomTemplate" class="btn btn-sm btn-outline">Download Format (.xlsx)</button>
+              <button type="button" id="btnImportBomExcel" class="btn btn-sm btn-cta">Import Excel / CSV</button>
+              <input type="file" id="inputBomExcelFile" accept=".xlsx,.xls,.csv,.txt" class="hidden" />
+            </div>
+            <label class="check-row" style="padding:0;">
+              <input type="checkbox" id="chkReplaceBomImport" checked />
+              <span>Timpa resep lama di versi ini</span>
+            </label>
           </div>
-          <label class="check-row" style="padding:0;">
-            <input type="checkbox" id="chkReplaceBomImport" checked />
-            <span>Timpa resep lama di versi ini</span>
-          </label>
+          <div class="bom-gsheet-row">
+            <input type="url" id="inputBomGsheetUrl" class="form-control form-control-sm" placeholder="Link Google Spreadsheet BOM (akses Viewer)..." />
+            <input type="text" id="inputBomGsheetTab" class="form-control form-control-sm bom-gsheet-tab" placeholder="Nama Sheet (opsional)" />
+            <button type="button" id="btnImportBomGsheet" class="btn btn-sm btn-brand">Import Google Sheet</button>
+          </div>
         </div>
 
         <div class="bom-db-toolbar">
@@ -652,6 +659,7 @@
     </div>
   </div>
 
+  <script src="https://cdn.sheetjs.com/xlsx-0.20.3/package/dist/xlsx.full.min.js" defer></script>
   <script src="app.js" defer></script>
 </body>
 

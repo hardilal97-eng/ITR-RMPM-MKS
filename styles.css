@@ -1286,10 +1286,8 @@ select:disabled {
 
 .bom-import-bar {
   display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 10px;
-  flex-wrap: wrap;
+  flex-direction: column;
+  gap: 8px;
   padding: 10px 12px;
   background: var(--cta-soft);
   border: 1px solid var(--cta-border);
@@ -1297,11 +1295,34 @@ select:disabled {
   margin-bottom: 12px;
 }
 
+.bom-import-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  flex-wrap: wrap;
+}
+
 .bom-import-left {
   display: flex;
   align-items: center;
   gap: 8px;
   flex-wrap: wrap;
+}
+
+.bom-gsheet-row {
+  display: grid;
+  grid-template-columns: 1fr 170px auto;
+  gap: 8px;
+  align-items: center;
+  padding-top: 8px;
+  border-top: 1px dashed var(--cta-border);
+}
+
+@media (max-width: 640px) {
+  .bom-gsheet-row {
+    grid-template-columns: 1fr;
+  }
 }
 
 .history-tab {
