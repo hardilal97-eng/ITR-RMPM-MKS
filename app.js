@@ -859,6 +859,87 @@ function getCategoryFromSap(kodeSap) {
   return 'OTHER';
 }
 
+function normalizeMaterialTokens(str) {
+  return String(str || '')
+    .toUpperCase()
+    .replace(/\([^)]*\)/g, ' ')
+    .replace(/[^A-Z0-9]+/g, ' ')
+    .trim()
+    .split(/\s+/)
+    .filter(Boolean);
+}
+
+function editDistanceAtMostOne(a, b) {
+  if (a === b) return true;
+  const la = a.length;
+  const lb = b.length;
+  if (Math.abs(la - lb) > 1) return false;
+  if (la < 4 || lb < 4) return false;
+  let i = 0;
+  let j = 0;
+  let diff = 0;
+  while (i < la && j < lb) {
+    if (a[i] === b[j]) {
+      i++;
+      j++;
+    } else {
+      diff++;
+      if (diff > 1) return false;
+      if (la > lb) i++;
+      else if (lb > la) j++;
+      else {
+        i++;
+        j++;
+      }
+    }
+  }
+  if (i < la || j < lb) diff++;
+  return diff <= 1;
+}
+
+function tokensMatchSmart(tokensA, tokensB) {
+  if (tokensA.length === 0 || tokensA.length !== tokensB.length) return false;
+  const used = new Array(tokensB.length).fill(false);
+  for (const ta of tokensA) {
+    let idx = tokensB.findIndex((tb, k) => !used[k] && tb === ta);
+    if (idx === -1) {
+      idx = tokensB.findIndex((tb, k) => !used[k] && editDistanceAtMostOne(ta, tb));
+    }
+    if (idx === -1) return false;
+    used[idx] = true;
+  }
+  return true;
+}
+
+function resolveBomNameToSap(bomKey, masterItems) {
+  // 1. Exact SAP code di WHS / PRD
+  if (state.wrhMetaMap[bomKey]) return state.wrhMetaMap[bomKey];
+  if (state.prdStockMap.hasOwnProperty(bomKey)) return { kodeSap: bomKey, nama: bomKey };
+
+  // 2. Exact nama di WHS / PRD
+  if (state.wrhNameMap[bomKey]) return state.wrhNameMap[bomKey];
+  if (state.prdNameMap[bomKey]) return state.prdNameMap[bomKey];
+
+  // 3. Smart token match (abaikan isi tanda kurung, urutan kata, dan typo 1 huruf)
+  const bomTokens = normalizeMaterialTokens(bomKey);
+  if (bomTokens.length === 0) return null;
+
+  const candidates = [
+    ...masterItems.map((m) => ({ kodeSap: m.kodeSap.toUpperCase(), nama: m.bahanBaku.toUpperCase() })),
+    ...Object.values(state.wrhMetaMap),
+    ...Object.values(state.prdNameMap)
+  ];
+
+  for (const cand of candidates) {
+    if (!cand || !cand.kodeSap || !cand.nama) continue;
+    const candTokens = normalizeMaterialTokens(cand.nama);
+    if (tokensMatchSmart(bomTokens, candTokens)) {
+      return cand;
+    }
+  }
+  return null;
+}
+
 function recalculateAndRender() {
   // Gabungkan Master RMPM + semua material yang ada di BOM (meski belum ada di Master/PRD/WHS)
   const itemBySap = new Map();
@@ -876,14 +957,12 @@ function recalculateAndRender() {
     const bomKey = String(b.bahanBaku || '').trim().toUpperCase();
     if (!bomKey || itemBySap.has(bomKey) || coveredName.has(bomKey) || extraAdded.has(bomKey)) return;
 
-    // Cocokkan nama material BOM ke Kode Material (SAP) dari referensi WHS/PRD
-    const wrhMatch = state.wrhMetaMap[bomKey] || state.wrhNameMap[bomKey] || null;
-    const prdMatch = state.prdNameMap[bomKey] || (state.prdStockMap.hasOwnProperty(bomKey) ? { kodeSap: bomKey, nama: bomKey } : null);
+    // Cocokkan nama material BOM ke Kode Material (SAP) dari referensi Master/WHS/PRD
+    const matched = resolveBomNameToSap(bomKey, state.masterItems);
     const resolvedSap =
-      wrhMatch?.kodeSap ||
-      prdMatch?.kodeSap ||
+      matched?.kodeSap ||
       (/^[A-Z]{2,3}\d{3,}/.test(bomKey) ? bomKey : `BOM-${String(extraCounter++).padStart(3, '0')}`);
-    const resolvedName = wrhMatch?.nama && wrhMatch.kodeSap === bomKey ? wrhMatch.nama : bomKey;
+    const resolvedName = matched?.nama && matched.kodeSap === bomKey ? matched.nama : bomKey;
 
     const existingBySap = itemBySap.get(resolvedSap.toUpperCase());
     if (existingBySap) {
