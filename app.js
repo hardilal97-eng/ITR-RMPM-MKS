@@ -1311,6 +1311,60 @@ function openBomDetailModal(kodeSap) {
   document.getElementById('bomModal').classList.remove('hidden');
 }
 
+async function copyColumnForSap(mode, triggerBtn) {
+  const rows = getFilteredRows();
+  if (rows.length === 0) {
+    alert('Tidak ada baris data pada filter saat ini untuk disalin.');
+    return;
+  }
+
+  let text = '';
+  if (mode === 'sap') {
+    text = rows.map((r) => r.kodeSap).join('\n');
+  } else if (mode === 'itr') {
+    text = rows.map((r) => String(r.finalItr)).join('\n');
+  } else {
+    text = rows.map((r) => `${r.kodeSap}\t${r.finalItr}`).join('\n');
+  }
+
+  try {
+    if (navigator.clipboard && navigator.clipboard.writeText) {
+      await navigator.clipboard.writeText(text);
+    } else {
+      const ta = document.createElement('textarea');
+      ta.value = text;
+      ta.style.position = 'fixed';
+      ta.style.left = '-9999px';
+      document.body.appendChild(ta);
+      ta.select();
+      document.execCommand('copy');
+      document.body.removeChild(ta);
+    }
+
+    if (triggerBtn && triggerBtn.classList.contains('btn-copy-pill')) {
+      const origHtml = triggerBtn.innerHTML;
+      triggerBtn.classList.add('is-copied');
+      triggerBtn.textContent = `Tersalin (${rows.length})`;
+      setTimeout(() => {
+        triggerBtn.classList.remove('is-copied');
+        triggerBtn.innerHTML = origHtml;
+      }, 1800);
+    } else if (triggerBtn) {
+      const origTitle = triggerBtn.title;
+      triggerBtn.style.background = '#2f604e';
+      triggerBtn.style.color = '#ffffff';
+      triggerBtn.title = `Tersalin ${rows.length} baris!`;
+      setTimeout(() => {
+        triggerBtn.style.background = '';
+        triggerBtn.style.color = '';
+        triggerBtn.title = origTitle;
+      }, 1500);
+    }
+  } catch (err) {
+    alert('Gagal menyalin ke clipboard: ' + err.message);
+  }
+}
+
 function exportCsv() {
   const rows = getFilteredRows();
   const activeVer = state.bomVersions.find((v) => Number(v.id) === state.activeBomVersionId);
@@ -3119,6 +3173,17 @@ function initEvents() {
   });
 
   document.getElementById('btnExportCsv')?.addEventListener('click', exportCsv);
+  document.getElementById('btnCopyColSap')?.addEventListener('click', (e) => copyColumnForSap('sap', e.currentTarget));
+  document.getElementById('btnCopyColItr')?.addEventListener('click', (e) => copyColumnForSap('itr', e.currentTarget));
+  document.getElementById('btnCopyColPair')?.addEventListener('click', (e) => copyColumnForSap('pair', e.currentTarget));
+  document.getElementById('btnCopyThSap')?.addEventListener('click', (e) => {
+    e.stopPropagation();
+    copyColumnForSap('sap', e.currentTarget);
+  });
+  document.getElementById('btnCopyThItr')?.addEventListener('click', (e) => {
+    e.stopPropagation();
+    copyColumnForSap('itr', e.currentTarget);
+  });
   document.getElementById('btnPrintItr')?.addEventListener('click', () => window.print());
   document.getElementById('btnDownloadItrPng')?.addEventListener('click', () => exportFormItrDocument('png'));
   document.getElementById('btnDownloadItrPdf')?.addEventListener('click', () => exportFormItrDocument('pdf'));

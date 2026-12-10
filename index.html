@@ -320,7 +320,7 @@
               </div>
             </div>
 
-            <!-- Ringkasan Cepat + Filter -->
+            <!-- Ringkasan Cepat + Filter + Tombol Copy ke SAP -->
             <div class="table-toolbar">
               <div class="filter-tabs" role="tablist" aria-label="Filter status RMPM">
                 <button type="button" role="tab" aria-selected="true" class="filter-tab active" data-filter="all">
@@ -334,6 +334,20 @@
                 </button>
                 <button type="button" role="tab" aria-selected="false" class="filter-tab tab-warning" data-filter="wrh_short">
                   WHS Kurang <span class="tab-count" id="countWrhShort">0</span>
+                </button>
+              </div>
+
+              <div class="sap-copy-bar">
+                <button type="button" id="btnCopyColSap" class="btn btn-xs btn-copy-pill" title="Copy seluruh kolom Kode SAP ke bawah (sesuai filter aktif)">
+                  <svg class="ico ico-sm" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="9" y="9" width="13" height="13" rx="2"/><path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"/></svg>
+                  <span>Copy Kode SAP</span>
+                </button>
+                <button type="button" id="btnCopyColItr" class="btn btn-xs btn-copy-pill btn-copy-itr" title="Copy seluruh kolom Final ITR ke bawah (sesuai filter aktif)">
+                  <svg class="ico ico-sm" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="9" y="9" width="13" height="13" rx="2"/><path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"/></svg>
+                  <span>Copy Final ITR</span>
+                </button>
+                <button type="button" id="btnCopyColPair" class="btn btn-xs btn-copy-pill" title="Copy Kode SAP + Final ITR (2 kolom, dipisah Tab untuk paste ke SAP/Excel)">
+                  <span>Copy SAP + ITR</span>
                 </button>
               </div>
             </div>
@@ -353,7 +367,14 @@
             <thead>
               <tr>
                 <th class="col-no" scope="col">#</th>
-                <th class="sortable" scope="col" data-sort="kodeSap" aria-sort="none"><button type="button" class="sort-btn">Kode SAP</button></th>
+                <th class="sortable" scope="col" data-sort="kodeSap" aria-sort="none">
+                  <div class="th-copy-wrap">
+                    <button type="button" class="sort-btn">Kode SAP</button>
+                    <button type="button" id="btnCopyThSap" class="th-copy-btn no-print" title="Copy kolom Kode SAP ke bawah" aria-label="Copy kolom Kode SAP">
+                      <svg class="ico ico-xs" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="9" y="9" width="13" height="13" rx="2"/><path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"/></svg>
+                    </button>
+                  </div>
+                </th>
                 <th class="sortable" scope="col" data-sort="bahanBaku" aria-sort="none"><button type="button" class="sort-btn">Bahan Baku</button></th>
                 <th scope="col">Satuan</th>
                 <th class="col-num sortable" scope="col" data-sort="totalKebutuhan" aria-sort="none"><button type="button" class="sort-btn sort-btn-right">Kebutuhan</button></th>
@@ -362,7 +383,14 @@
                 <th class="col-num sortable no-print" scope="col" data-sort="selisih" aria-sort="none"><button type="button" class="sort-btn sort-btn-right">Selisih</button></th>
                 <th class="col-num sortable" scope="col" data-sort="bulky" aria-sort="none"><button type="button" class="sort-btn sort-btn-right">Bulky</button></th>
                 <th class="col-num sortable no-print" scope="col" data-sort="perluItr" aria-sort="none"><button type="button" class="sort-btn sort-btn-right">Saran ITR</button></th>
-                <th class="col-num col-final" scope="col">Final ITR</th>
+                <th class="col-num col-final" scope="col">
+                  <div class="th-copy-wrap th-copy-right">
+                    <span>Final ITR</span>
+                    <button type="button" id="btnCopyThItr" class="th-copy-btn no-print" title="Copy kolom Final ITR ke bawah" aria-label="Copy kolom Final ITR">
+                      <svg class="ico ico-xs" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="9" y="9" width="13" height="13" rx="2"/><path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"/></svg>
+                    </button>
+                  </div>
+                </th>
                 <th class="no-print" scope="col">Status</th>
               </tr>
             </thead>
