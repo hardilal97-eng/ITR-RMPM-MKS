@@ -406,6 +406,7 @@ async function fetchSpkForDate(isoDate) {
   updateSavedButtonsUI();
   renderSpkGrid();
   recalculateAndRender();
+  if (loaded) scheduleAutoSaveSpk();
 }
 
 async function fetchPrdStockForDate(isoDate) {
@@ -757,6 +758,10 @@ async function loadSavedStatusCache() {
   updateSavedButtonsUI();
 }
 
+let autoSaveSpkTimer = null;
+let autoSaveItrTimer = null;
+let lastAutoSavedItrSignature = '';
+
 function updateSavedButtonsUI() {
   const spkSaved = state.savedSpkDates.has(state.spkDate);
   const itrSaved = state.savedItrDates.has(state.spkDate);
@@ -764,14 +769,65 @@ function updateSavedButtonsUI() {
   const btnSpk = document.getElementById('btnSaveSpkD1');
   if (btnSpk) {
     btnSpk.className = spkSaved ? 'btn btn-xs btn-saved' : 'btn btn-xs btn-glass-white';
-    btnSpk.textContent = spkSaved ? 'SPK Tersimpan (Update)' : 'Simpan SPK';
+    btnSpk.textContent = spkSaved ? 'SPK Tersimpan Otomatis' : 'Auto-Save SPK';
   }
 
   const btnItr = document.getElementById('btnSaveItrHistory');
   if (btnItr) {
     btnItr.className = itrSaved ? 'btn btn-saved-pill' : 'btn btn-dark-pill';
-    btnItr.textContent = itrSaved ? 'ITR Tersimpan (Simpan Ulang)' : 'Simpan Permintaan ITR';
+    btnItr.textContent = itrSaved ? 'ITR Tersimpan Otomatis' : 'Auto-Save ITR';
   }
+}
+
+async function performSaveSpk(silent = true) {
+  const totalBox = Object.values(state.spkQuantities).reduce((a, b) => a + (Number(b) || 0), 0);
+  if (!state.spkDate || totalBox <= 0) return;
+
+  const btn = document.getElementById('btnSaveSpkD1');
+  if (btn) btn.textContent = 'Menyimpan SPK...';
+
+  try {
+    const saved = JSON.parse(localStorage.getItem(LOCAL_SPK_D1_KEY) || '{}');
+    saved[state.spkDate] = { ...state.spkQuantities };
+    localStorage.setItem(LOCAL_SPK_D1_KEY, JSON.stringify(saved));
+    if (window.location.protocol.startsWith('http')) {
+      const items = Object.entries(state.spkQuantities).map(([varianKue, qtyBox]) => ({ varianKue, qtyBox }));
+      await fetch('/api/spk', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ spkDate: state.spkDate, items })
+      });
+    }
+    state.savedSpkDates.add(state.spkDate);
+  } catch (e) {
+    if (!silent) alert('Gagal menyimpan SPK: ' + e.message);
+  } finally {
+    updateSavedButtonsUI();
+  }
+}
+
+function scheduleAutoSaveSpk() {
+  if (autoSaveSpkTimer) clearTimeout(autoSaveSpkTimer);
+  autoSaveSpkTimer = setTimeout(() => {
+    performSaveSpk(true);
+  }, 900);
+}
+
+function scheduleAutoSaveItr() {
+  const totalBox = Object.values(state.spkQuantities).reduce((a, b) => a + (Number(b) || 0), 0);
+  const needed = state.computedRows.filter((r) => Number(r.finalItr) > 0);
+  if (!state.spkDate || totalBox <= 0 || needed.length === 0) return;
+
+  const sig = `${state.spkDate}|${state.activeBomVersionId}|${state.prdDate}|${state.wrhDate}|${totalBox}|${needed
+    .map((r) => `${r.kodeSap}:${r.finalItr}:${r.bulky}`)
+    .join(',')}`;
+  if (sig === lastAutoSavedItrSignature) return;
+
+  if (autoSaveItrTimer) clearTimeout(autoSaveItrTimer);
+  autoSaveItrTimer = setTimeout(() => {
+    lastAutoSavedItrSignature = sig;
+    saveCurrentItrHistory(true);
+  }, 1200);
 }
 
 function loadFinalOverrides() {
@@ -853,6 +909,7 @@ function renderSpkGrid() {
       const sum = Object.values(state.spkQuantities).reduce((a, b) => a + (Number(b) || 0), 0);
       document.getElementById('totalSpkBoxes').textContent = `${formatNum(sum, 0)} Box`;
       recalculateAndRender();
+      scheduleAutoSaveSpk();
     });
   });
 
@@ -1064,6 +1121,7 @@ function recalculateAndRender() {
   document.getElementById('countWrhShort').textContent = state.computedRows.filter((r) => r.wrhShort).length;
 
   renderTable();
+  scheduleAutoSaveItr();
 }
 
 function getFilteredRows() {
@@ -1609,14 +1667,7 @@ function saveLocalItrHistory(list) {
   } catch (e) {}
 }
 
-async function saveCurrentItrHistory() {
-  if (state.savedItrDates.has(state.spkDate)) {
-    const ok = confirm(
-      `Permintaan ITR untuk SPK tanggal ${formatIsoReadable(state.spkDate)} sudah pernah disimpan sebelumnya. Yakin ingin menyimpan ulang?`
-    );
-    if (!ok) return;
-  }
-
+async function saveCurrentItrHistory(silent = false) {
   const activeVer = state.bomVersions.find((v) => Number(v.id) === state.activeBomVersionId);
   const bomName = activeVer ? activeVer.name : `BOM ${state.activeBomVersionId}`;
   const createdBy = state.currentUser?.fullName || 'User';
@@ -1634,6 +1685,8 @@ async function saveCurrentItrHistory() {
   }));
 
   const needItrCount = items.filter((it) => Number(it.finalItr) > 0).length;
+  if (needItrCount === 0) return;
+
   const payload = {
     spkDate: state.spkDate,
     bomName,
@@ -1647,10 +1700,9 @@ async function saveCurrentItrHistory() {
   };
 
   const btn = document.getElementById('btnSaveItrHistory');
-  const orig = btn?.textContent || 'Simpan Permintaan ITR';
   if (btn) {
     btn.disabled = true;
-    btn.textContent = 'Menyimpan...';
+    btn.textContent = 'Menyimpan ITR...';
   }
 
   try {
@@ -1666,11 +1718,12 @@ async function saveCurrentItrHistory() {
       }
     }
 
-    const localList = getLocalItrHistory();
+    // Upsert per tanggal SPK di localStorage agar tidak menumpuk duplikat
+    const localList = getLocalItrHistory().filter((r) => r.spkDate !== state.spkDate);
     localList.unshift({ id: payload.id || Date.now(), ...payload });
     saveLocalItrHistory(localList.slice(0, 100));
 
-    // Sekaligus simpan SPK hari tersebut ke history SPK
+    // Sekaligus pastikan SPK hari tersebut tersimpan
     const spkSaved = JSON.parse(localStorage.getItem(LOCAL_SPK_D1_KEY) || '{}');
     spkSaved[state.spkDate] = { ...state.spkQuantities };
     localStorage.setItem(LOCAL_SPK_D1_KEY, JSON.stringify(spkSaved));
@@ -1687,7 +1740,7 @@ async function saveCurrentItrHistory() {
     state.savedSpkDates.add(state.spkDate);
     updateSavedButtonsUI();
   } catch (err) {
-    alert('Gagal menyimpan history ITR: ' + err.message);
+    if (!silent) alert('Gagal menyimpan history ITR: ' + err.message);
     updateSavedButtonsUI();
   } finally {
     if (btn) btn.disabled = false;
@@ -2722,31 +2775,7 @@ function initEvents() {
   document.getElementById('inputPrdDate')?.addEventListener('change', (e) => fetchPrdStockForDate(e.target.value));
   document.getElementById('inputWrhDate')?.addEventListener('change', (e) => fetchWrhStockForDate(e.target.value));
 
-  document.getElementById('btnSaveSpkD1')?.addEventListener('click', async (e) => {
-    if (state.savedSpkDates.has(state.spkDate)) {
-      const ok = confirm(
-        `SPK untuk tanggal ${formatIsoReadable(state.spkDate)} sudah pernah disimpan sebelumnya. Yakin ingin menyimpan ulang dan memperbarui data SPK ini?`
-      );
-      if (!ok) return;
-    }
-
-    const btn = e.currentTarget;
-    btn.disabled = true;
-    try {
-      const saved = JSON.parse(localStorage.getItem(LOCAL_SPK_D1_KEY) || '{}');
-      saved[state.spkDate] = { ...state.spkQuantities };
-      localStorage.setItem(LOCAL_SPK_D1_KEY, JSON.stringify(saved));
-      if (window.location.protocol.startsWith('http')) {
-        const items = Object.entries(state.spkQuantities).map(([varianKue, qtyBox]) => ({ varianKue, qtyBox }));
-        await fetch('/api/spk', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ spkDate: state.spkDate, items }) });
-      }
-      state.savedSpkDates.add(state.spkDate);
-      updateSavedButtonsUI();
-      document.getElementById('spkSourceStatus').textContent = `SPK ${formatIsoReadable(state.spkDate)} (Sudah Tersimpan)`;
-    } finally {
-      btn.disabled = false;
-    }
-  });
+  document.getElementById('btnSaveSpkD1')?.addEventListener('click', () => performSaveSpk(false));
 
   document.getElementById('selectBomVersion')?.addEventListener('change', (e) => loadBomForVersion(Number(e.target.value)));
   document.getElementById('btnOpenBomDb')?.addEventListener('click', openBomDbModal);
@@ -2914,7 +2943,7 @@ function initEvents() {
   });
 
   // History SPK & Permintaan ITR events
-  document.getElementById('btnSaveItrHistory')?.addEventListener('click', saveCurrentItrHistory);
+  document.getElementById('btnSaveItrHistory')?.addEventListener('click', () => saveCurrentItrHistory(false));
   document.getElementById('btnOpenHistory')?.addEventListener('click', () => openHistoryModal('itr'));
   document.getElementById('btnCloseHistoryModal')?.addEventListener('click', () => {
     document.getElementById('historyModal').classList.add('hidden');

@@ -1238,6 +1238,23 @@ export default {
             return jsonResponse({ ok: false, error: 'Data permintaan ITR tidak boleh kosong.' }, 400);
           }
 
+          const existingRow = await env.DB.prepare(
+            'SELECT id FROM itr_requests WHERE spk_date = ?1 ORDER BY id DESC LIMIT 1'
+          )
+            .bind(spkDate)
+            .first();
+
+          if (existingRow && existingRow.id) {
+            await env.DB.prepare(
+              `UPDATE itr_requests
+               SET bom_name = ?1, prd_date = ?2, wrh_date = ?3, total_items = ?4, need_itr_count = ?5, created_by = ?6, items_json = ?7, created_at = datetime('now')
+               WHERE id = ?8`
+            )
+              .bind(bomName, prdDate, wrhDate, items.length, needItrCount, createdBy, JSON.stringify(items), existingRow.id)
+              .run();
+            return jsonResponse({ ok: true, id: existingRow.id, updated: true });
+          }
+
           const inserted = await env.DB.prepare(
             `INSERT INTO itr_requests (spk_date, bom_name, prd_date, wrh_date, total_items, need_itr_count, created_by, items_json)
              VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8)`
@@ -1245,7 +1262,7 @@ export default {
             .bind(spkDate, bomName, prdDate, wrhDate, items.length, needItrCount, createdBy, JSON.stringify(items))
             .run();
 
-          return jsonResponse({ ok: true, id: inserted.meta?.last_row_id });
+          return jsonResponse({ ok: true, id: inserted.meta?.last_row_id, updated: false });
         }
 
         if (request.method === 'DELETE') {
