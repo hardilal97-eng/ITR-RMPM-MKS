@@ -70,7 +70,10 @@ const state = {
   spkQuantities: {},
   prdStockMap: {},
   prdBulkyMap: {},
+  prdNameMap: {},
   wrhStockMap: {},
+  wrhMetaMap: {},
+  wrhNameMap: {},
   spkAvailable: false,
   prdAvailable: false,
   wrhAvailable: false,
@@ -410,6 +413,7 @@ async function fetchPrdStockForDate(isoDate) {
     const rows = table.rows || [];
     const stockMap = {};
     const bulkyMap = {};
+    const nameMap = {};
 
     rows.forEach((row) => {
       const tsIso = parseTimestampCellToIso(row.c?.[1]);
@@ -425,15 +429,20 @@ async function fetchPrdStockForDate(isoDate) {
       const kodeSap = getCellStr(row, 3).toUpperCase();
       if (!kodeSap || kodeSap === 'KODE SAP') return;
 
+      const namaBahan = getCellStr(row, 4).toUpperCase();
       const qty = getCellNum(row, 15);
       const bulky = getCellNum(row, 7);
 
       stockMap[kodeSap] = (stockMap[kodeSap] || 0) + qty;
       if (bulky > 0) bulkyMap[kodeSap] = bulky;
+      if (namaBahan) {
+        nameMap[namaBahan] = { kodeSap, nama: namaBahan, qty: stockMap[kodeSap], bulky: bulkyMap[kodeSap] || 0 };
+      }
     });
 
     state.prdStockMap = stockMap;
     state.prdBulkyMap = bulkyMap;
+    state.prdNameMap = nameMap;
     const uniqueCount = Object.keys(stockMap).length;
     if (uniqueCount > 0) {
       state.prdAvailable = true;
@@ -479,21 +488,33 @@ async function fetchWrhStockForDate(isoDate) {
 
       const rows = table.rows || [];
       const stockMap = {};
+      const metaMap = {};
+      const nameMap = {};
 
       rows.forEach((row) => {
         const kodeA = getCellStr(row, 2).toUpperCase();
+        const namaA = getCellStr(row, 3).toUpperCase();
         if (kodeA && kodeA !== 'ITEM NUMBER') {
-          stockMap[kodeA] = getCellNum(row, 6);
+          const qtyA = getCellNum(row, 6);
+          stockMap[kodeA] = qtyA;
+          metaMap[kodeA] = { kodeSap: kodeA, nama: namaA || kodeA, qty: qtyA };
+          if (namaA) nameMap[namaA] = metaMap[kodeA];
         }
         const kodeB = getCellStr(row, 12).toUpperCase();
+        const namaB = getCellStr(row, 13).toUpperCase();
         if (kodeB && kodeB !== 'ITEM NUMBER' && !(kodeB in stockMap)) {
-          stockMap[kodeB] = getCellNum(row, 16);
+          const qtyB = getCellNum(row, 16);
+          stockMap[kodeB] = qtyB;
+          metaMap[kodeB] = { kodeSap: kodeB, nama: namaB || kodeB, qty: qtyB };
+          if (namaB && !(namaB in nameMap)) nameMap[namaB] = metaMap[kodeB];
         }
       });
 
       const count = Object.keys(stockMap).length;
       if (count > 0) {
         state.wrhStockMap = stockMap;
+        state.wrhMetaMap = metaMap;
+        state.wrhNameMap = nameMap;
         state.wrhAvailable = true;
         loaded = true;
         setSourceHint('wrhStatusHint', `${count} item tersedia`, 'ok');
@@ -504,6 +525,8 @@ async function fetchWrhStockForDate(isoDate) {
 
   if (!loaded) {
     state.wrhStockMap = {};
+    state.wrhMetaMap = {};
+    state.wrhNameMap = {};
     state.wrhAvailable = false;
     setSourceHint('wrhStatusHint', `Data Stock WHS ${formatIsoReadable(isoDate)} belum ada`, 'missing');
   }
@@ -827,12 +850,67 @@ function renderSpkGrid() {
   applyAppConfig();
 }
 
+function getCategoryFromSap(kodeSap) {
+  const k = String(kodeSap || '').toUpperCase();
+  if (k.startsWith('RM')) return 'RM';
+  if (k.startsWith('PM')) return 'PM';
+  if (k.startsWith('PP')) return 'PP';
+  if (k.startsWith('LV')) return 'LV';
+  return 'OTHER';
+}
+
 function recalculateAndRender() {
-  state.computedRows = state.masterItems.map((item, idx) => {
+  // Gabungkan Master RMPM + semua material yang ada di BOM (meski belum ada di Master/PRD/WHS)
+  const coveredSap = new Set();
+  const coveredName = new Set();
+  const combinedItems = state.masterItems.map((item) => {
+    coveredSap.add(item.kodeSap.toUpperCase());
+    coveredName.add(item.bahanBaku.toUpperCase());
+    return item;
+  });
+
+  const extraAdded = new Set();
+  let extraCounter = 1;
+  state.bomList.forEach((b) => {
+    const bomKey = String(b.bahanBaku || '').trim().toUpperCase();
+    if (!bomKey || coveredSap.has(bomKey) || coveredName.has(bomKey) || extraAdded.has(bomKey)) return;
+
+    // Coba cocokkan ke WHS atau PRD berdasarkan Kode SAP maupun Nama Bahan
+    const wrhMatch = state.wrhMetaMap[bomKey] || state.wrhNameMap[bomKey] || null;
+    const prdMatch = state.prdNameMap[bomKey] || (state.prdStockMap.hasOwnProperty(bomKey) ? { kodeSap: bomKey, nama: bomKey } : null);
+    const resolvedSap =
+      wrhMatch?.kodeSap ||
+      prdMatch?.kodeSap ||
+      (/^[A-Z]{2,3}\d{3,}/.test(bomKey) ? bomKey : `BOM-${String(extraCounter++).padStart(3, '0')}`);
+    const resolvedName = wrhMatch?.nama && wrhMatch.kodeSap === bomKey ? wrhMatch.nama : bomKey;
+
+    if (coveredSap.has(resolvedSap.toUpperCase())) {
+      extraAdded.add(bomKey);
+      return;
+    }
+
+    extraAdded.add(bomKey);
+    coveredSap.add(resolvedSap.toUpperCase());
+    coveredName.add(resolvedName.toUpperCase());
+    combinedItems.push({
+      kodeSap: resolvedSap,
+      bahanBaku: resolvedName,
+      bomAlias: bomKey,
+      satuan: b.satuan || 'KG',
+      bulky: 1,
+      category: getCategoryFromSap(resolvedSap),
+      fromBomOnly: true
+    });
+  });
+
+  state.computedRows = combinedItems.map((item, idx) => {
     const keySap = item.kodeSap.toUpperCase();
     const keyName = item.bahanBaku.toUpperCase();
+    const keyAlias = (item.bomAlias || '').toUpperCase();
 
-    const matchingBom = state.bomList.filter((b) => b.bahanBaku === keyName || b.bahanBaku === keySap);
+    const matchingBom = state.bomList.filter(
+      (b) => b.bahanBaku === keyName || b.bahanBaku === keySap || (keyAlias && b.bahanBaku === keyAlias)
+    );
     let totalKebutuhan = 0;
     const bomBreakdown = [];
 
@@ -843,10 +921,25 @@ function recalculateAndRender() {
       bomBreakdown.push({ varianKue: b.varianKue, qtyPerBox: b.qtyPerBox, spkBoxes, subTotal });
     });
 
-    const hasPrdItem = state.prdAvailable && state.prdStockMap.hasOwnProperty(keySap);
-    const hasWrhItem = state.wrhAvailable && state.wrhStockMap.hasOwnProperty(keySap);
-    const stokProduksi = hasPrdItem ? state.prdStockMap[keySap] : 0;
-    const stokGudang = hasWrhItem ? state.wrhStockMap[keySap] : 0;
+    const prdByName = state.prdNameMap[keyName] || (keyAlias ? state.prdNameMap[keyAlias] : null);
+    const wrhByName = state.wrhNameMap[keyName] || (keyAlias ? state.wrhNameMap[keyAlias] : null);
+
+    const hasPrdItem = state.prdAvailable && (state.prdStockMap.hasOwnProperty(keySap) || Boolean(prdByName));
+    const hasWrhItem = state.wrhAvailable && (state.wrhStockMap.hasOwnProperty(keySap) || Boolean(wrhByName));
+    const stokProduksi = state.prdAvailable
+      ? state.prdStockMap.hasOwnProperty(keySap)
+        ? state.prdStockMap[keySap]
+        : prdByName
+          ? prdByName.qty
+          : 0
+      : 0;
+    const stokGudang = state.wrhAvailable
+      ? state.wrhStockMap.hasOwnProperty(keySap)
+        ? state.wrhStockMap[keySap]
+        : wrhByName
+          ? wrhByName.qty
+          : 0
+      : 0;
 
     const bulkyKey = getBulkyOverrideKey(keySap);
     const hasCustomBulky = state.finalOverrides.hasOwnProperty(bulkyKey) && Number(state.finalOverrides[bulkyKey]) > 0;
