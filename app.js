@@ -406,7 +406,7 @@ async function fetchSpkForDate(isoDate) {
   updateSavedButtonsUI();
   renderSpkGrid();
   recalculateAndRender();
-  if (loaded) scheduleAutoSaveSpk();
+  if (loadedFromSheet) scheduleAutoSaveSpk();
 }
 
 async function fetchPrdStockForDate(isoDate) {
