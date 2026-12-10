@@ -453,6 +453,7 @@ async function fetchPrdStockForDate(isoDate) {
     state.prdStockMap = stockMap;
     state.prdBulkyMap = bulkyMap;
     state.prdNameMap = nameMap;
+    saveKnownSapCatalogEntries(Object.values(nameMap));
     const uniqueCount = Object.keys(stockMap).length;
     if (uniqueCount > 0) {
       state.prdAvailable = true;
@@ -525,6 +526,7 @@ async function fetchWrhStockForDate(isoDate) {
         state.wrhStockMap = stockMap;
         state.wrhMetaMap = metaMap;
         state.wrhNameMap = nameMap;
+        saveKnownSapCatalogEntries(Object.values(metaMap));
         state.wrhAvailable = true;
         loaded = true;
         setSourceHint('wrhStatusHint', `${count} item tersedia`, 'ok');
@@ -977,6 +979,40 @@ function tokensMatchSmart(tokensA, tokensB) {
   return true;
 }
 
+const LOCAL_SAP_CATALOG_KEY = 'agrinesia_sap_catalog_v1';
+const KNOWN_BOM_SAP_MAP = {
+  'LAKBAN SAFETY SEAL': 'AP00052A',
+  GLUESTICK: 'GL',
+  'DORSLAGH CKT CHIFFON': 'PM00400',
+  'KAKAO BUBUK COKELAT (1000A)': 'RM00002',
+  'BOX CKT CHIFFON RAMPAH': 'PM00398',
+  'BUBUK KAYU MANIS': 'RM00152'
+};
+
+function loadKnownSapCatalog() {
+  try {
+    return { ...KNOWN_BOM_SAP_MAP, ...JSON.parse(localStorage.getItem(LOCAL_SAP_CATALOG_KEY) || '{}') };
+  } catch (e) {
+    return { ...KNOWN_BOM_SAP_MAP };
+  }
+}
+
+function saveKnownSapCatalogEntries(entries) {
+  try {
+    const cur = loadKnownSapCatalog();
+    let changed = false;
+    entries.forEach(({ nama, kodeSap }) => {
+      const n = String(nama || '').trim().toUpperCase();
+      const k = String(kodeSap || '').trim().toUpperCase();
+      if (n && k && cur[n] !== k) {
+        cur[n] = k;
+        changed = true;
+      }
+    });
+    if (changed) localStorage.setItem(LOCAL_SAP_CATALOG_KEY, JSON.stringify(cur));
+  } catch (e) {}
+}
+
 function resolveBomNameToSap(bomKey, masterItems) {
   // 1. Exact SAP code di WHS / PRD
   if (state.wrhMetaMap[bomKey]) return state.wrhMetaMap[bomKey];
@@ -986,14 +1022,19 @@ function resolveBomNameToSap(bomKey, masterItems) {
   if (state.wrhNameMap[bomKey]) return state.wrhNameMap[bomKey];
   if (state.prdNameMap[bomKey]) return state.prdNameMap[bomKey];
 
-  // 3. Smart token match (abaikan isi tanda kurung, urutan kata, dan typo 1 huruf)
+  // 3. Katalog SAP tetap + hasil belajar dari WHS/PRD sebelumnya
+  const catalog = loadKnownSapCatalog();
+  if (catalog[bomKey]) return { kodeSap: catalog[bomKey], nama: bomKey };
+
+  // 4. Smart token match (abaikan isi tanda kurung, urutan kata, dan typo 1 huruf)
   const bomTokens = normalizeMaterialTokens(bomKey);
   if (bomTokens.length === 0) return null;
 
   const candidates = [
     ...masterItems.map((m) => ({ kodeSap: m.kodeSap.toUpperCase(), nama: m.bahanBaku.toUpperCase() })),
     ...Object.values(state.wrhMetaMap),
-    ...Object.values(state.prdNameMap)
+    ...Object.values(state.prdNameMap),
+    ...Object.entries(catalog).map(([nama, kodeSap]) => ({ kodeSap, nama }))
   ];
 
   for (const cand of candidates) {
