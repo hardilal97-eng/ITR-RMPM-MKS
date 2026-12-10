@@ -88,6 +88,11 @@ const DEFAULT_APP_CONFIG = {
       canManageBom: false,
       canExportPrint: true
     }
+  },
+  telegram: {
+    botToken: '',
+    chatId: '',
+    threadId: ''
   }
 };
 
@@ -177,7 +182,8 @@ async function getAppConfigFromDb(db) {
       rolePermissions: {
         admin: { ...DEFAULT_APP_CONFIG.rolePermissions.admin, ...(parsed.rolePermissions?.admin || {}) },
         staff: { ...DEFAULT_APP_CONFIG.rolePermissions.staff, ...(parsed.rolePermissions?.staff || {}) }
-      }
+      },
+      telegram: { ...DEFAULT_APP_CONFIG.telegram, ...(parsed.telegram || {}) }
     };
   } catch (e) {
     return DEFAULT_APP_CONFIG;
@@ -347,10 +353,28 @@ export default {
       return new Response(null, { status: 204, headers: CORS_HEADERS });
     }
 
-    // Public app config (menu visibility, portal title, registration toggle, role permissions)
+    // Public app config (botToken hanya diberikan ke master_admin yang terautentikasi)
     if (url.pathname === '/api/config' && request.method === 'GET') {
       const config = await getAppConfigFromDb(env.DB);
-      return jsonResponse({ ok: true, d1Bound: Boolean(env.DB), config });
+      const actor = await getSessionUser(request, env.DB);
+      const isMaster = actor && actor.role === 'master_admin';
+      const safeConfig = {
+        ...config,
+        telegram: isMaster
+          ? {
+              botToken: config.telegram?.botToken || '',
+              chatId: config.telegram?.chatId || '',
+              threadId: config.telegram?.threadId || '',
+              configured: Boolean(config.telegram?.botToken && config.telegram?.chatId)
+            }
+          : {
+              botToken: '',
+              chatId: '',
+              threadId: '',
+              configured: Boolean(config.telegram?.botToken && config.telegram?.chatId)
+            }
+      };
+      return jsonResponse({ ok: true, d1Bound: Boolean(env.DB), config: safeConfig });
     }
 
     // Auth endpoints backed by Cloudflare D1 (users + sessions)
@@ -589,6 +613,11 @@ export default {
           rolePermissions: {
             admin: { ...current.rolePermissions.admin, ...(body.rolePermissions?.admin || {}) },
             staff: { ...current.rolePermissions.staff, ...(body.rolePermissions?.staff || {}) }
+          },
+          telegram: {
+            botToken: body.telegram && typeof body.telegram.botToken === 'string' ? body.telegram.botToken.trim() : current.telegram?.botToken || '',
+            chatId: body.telegram && typeof body.telegram.chatId === 'string' ? body.telegram.chatId.trim() : current.telegram?.chatId || '',
+            threadId: body.telegram && typeof body.telegram.threadId === 'string' ? body.telegram.threadId.trim() : current.telegram?.threadId || ''
           }
         };
 
@@ -603,6 +632,107 @@ export default {
           .run();
 
         return jsonResponse({ ok: true, config: nextConfig });
+      } catch (err) {
+        return jsonResponse({ ok: false, error: err.message }, 500);
+      }
+    }
+
+    // Kirim Kebutuhan ITR ke Telegram (Bot Token & Chat ID tersimpan di D1 Master Admin)
+    if (url.pathname === '/api/telegram/send-itr' && request.method === 'POST') {
+      try {
+        const body = await request.json();
+        const cfg = await getAppConfigFromDb(env.DB);
+        const actor = env.DB ? await getSessionUser(request, env.DB) : null;
+        const isMaster = actor && actor.role === 'master_admin';
+
+        const botToken = (isMaster && body.isTest && body.botToken ? String(body.botToken) : cfg.telegram?.botToken || '').trim();
+        const rawChatId = (isMaster && body.isTest && body.chatId ? String(body.chatId) : cfg.telegram?.chatId || '').trim();
+        const threadId = (isMaster && body.isTest && body.threadId !== undefined ? String(body.threadId) : cfg.telegram?.threadId || '').trim();
+
+        if (!botToken || !rawChatId) {
+          return jsonResponse(
+            { ok: false, error: 'Bot Token atau Chat ID Telegram belum diatur. Silakan isi di Master Admin -> Hak Akses & Portal.' },
+            400
+          );
+        }
+
+        const chatIds = rawChatId
+          .split(/[\n,;]+/)
+          .map((s) => s.trim())
+          .filter(Boolean);
+
+        if (chatIds.length === 0) {
+          return jsonResponse({ ok: false, error: 'Chat ID Telegram tujuan tidak valid.' }, 400);
+        }
+
+        const escHtml = (s) =>
+          String(s ?? '')
+            .replace(/&/g, '&amp;')
+            .replace(/</g, '&lt;')
+            .replace(/>/g, '&gt;');
+
+        const messages = [];
+        if (body.isTest) {
+          messages.push(
+            `✅ <b>TES KONEKSI TELEGRAM BERHASIL</b>\n` +
+              `Portal: <b>${escHtml(cfg.portal?.appTitle || 'Sistem ITR RMPM')}</b>\n` +
+              `Unit: ${escHtml(cfg.portal?.branchName || 'Unit Produksi Makassar')}\n` +
+              `Bot siap digunakan untuk mengirim daftar kebutuhan ITR.`
+          );
+        } else {
+          const items = Array.isArray(body.items) ? body.items : [];
+          if (items.length === 0) {
+            return jsonResponse({ ok: false, error: 'Tidak ada item kebutuhan ITR (Final ITR > 0) untuk dikirim.' }, 400);
+          }
+
+          const header =
+            `📦 <b>PERMINTAAN ITR RMPM - AGRINESIA MAKASSAR</b>\n` +
+            `📅 SPK: <b>${escHtml(body.spkDateLabel || body.spkDate)}</b> (${escHtml(body.totalBox || '0 Box')})\n` +
+            `📋 BOM: ${escHtml(body.bomName || 'BOM 1')}\n` +
+            `📊 Stock PRD: ${escHtml(body.prdDateLabel || body.prdDate)} | WHS: ${escHtml(body.wrhDateLabel || body.wrhDate)}\n` +
+            `👤 Oleh: ${escHtml(body.createdBy || 'User')}\n\n` +
+            `<b>Daftar Material Perlu ITR (${items.length} item):</b>\n`;
+
+          let currentMsg = header;
+          items.forEach((it, idx) => {
+            const line =
+              `${idx + 1}. <code>${escHtml(it.kodeSap)}</code> ${escHtml(it.bahanBaku)}\n` +
+              `   ITR: <b>${escHtml(it.finalItrText)} ${escHtml(it.satuan)}</b> | Keb: ${escHtml(it.kebutuhanText)} | PRD: ${escHtml(it.prdText)} | WHS: ${escHtml(it.wrhText)}\n`;
+            if ((currentMsg + line).length > 3800) {
+              messages.push(currentMsg.trim());
+              currentMsg = `<b>Lanjutan Daftar ITR (${escHtml(body.spkDateLabel || body.spkDate)}):</b>\n` + line;
+            } else {
+              currentMsg += line;
+            }
+          });
+          if (currentMsg.trim()) messages.push(currentMsg.trim());
+        }
+
+        const apiUrl = `https://api.telegram.org/bot${botToken}/sendMessage`;
+        for (const cid of chatIds) {
+          for (const text of messages) {
+            const tgBody = {
+              chat_id: cid,
+              text,
+              parse_mode: 'HTML',
+              disable_web_page_preview: true
+            };
+            if (threadId && /^\d+$/.test(threadId)) {
+              tgBody.message_thread_id = Number(threadId);
+            }
+            const tgResp = await fetch(apiUrl, {
+              method: 'POST',
+              headers: { 'Content-Type': 'application/json' },
+              body: JSON.stringify(tgBody)
+            });
+            const tgData = await tgResp.json();
+            if (!tgResp.ok || !tgData.ok) {
+              throw new Error(`Telegram (${cid}): ${tgData.description || 'Gagal mengirim pesan'}`);
+            }
+          }
+        }
+
+        return jsonResponse({ ok: true, sentTo: chatIds.length, chunks: messages.length });
       } catch (err) {
         return jsonResponse({ ok: false, error: err.message }, 500);
       }

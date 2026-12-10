@@ -1979,7 +1979,9 @@ async function loadAppConfig() {
   } catch (e) {}
   try {
     if (window.location.protocol.startsWith('http')) {
-      const resp = await fetch('/api/config');
+      const token = localStorage.getItem(AUTH_TOKEN_KEY) || '';
+      const headers = token && !token.startsWith('local_') ? { Authorization: `Bearer ${token}` } : {};
+      const resp = await fetch('/api/config', { headers });
       if (resp.ok) {
         const data = await resp.json();
         if (data.ok && data.config) {
@@ -2056,10 +2058,74 @@ function enterDashboard(user) {
   document.getElementById('authPortal').classList.add('hidden');
   document.getElementById('appShell').classList.remove('hidden');
   applyAppConfig();
+  if (user.role === 'master_admin') {
+    loadAppConfig();
+  }
 
   if (!appLoadedOnce) {
     appLoadedOnce = true;
     loadAllData();
+  }
+}
+
+async function sendItrToTelegram() {
+  const needed = state.computedRows.filter((r) => Number(r.finalItr) > 0);
+  if (needed.length === 0) {
+    alert('Tidak ada material dengan Final ITR > 0 untuk dikirim ke Telegram.');
+    return;
+  }
+
+  const ok = confirm(
+    `Kirim daftar kebutuhan ITR (${needed.length} item) untuk SPK ${formatIsoReadable(state.spkDate)} ke Telegram?`
+  );
+  if (!ok) return;
+
+  const btn = document.getElementById('btnSendTelegram');
+  const origHtml = btn ? btn.innerHTML : '';
+  if (btn) {
+    btn.disabled = true;
+    btn.textContent = 'Mengirim...';
+  }
+
+  try {
+    const activeVer = state.bomVersions.find((v) => Number(v.id) === state.activeBomVersionId);
+    const totalBoxText = document.getElementById('totalSpkBoxes')?.textContent || '0 Box';
+    const payload = {
+      spkDate: state.spkDate,
+      spkDateLabel: formatIsoReadable(state.spkDate),
+      prdDate: state.prdDate,
+      prdDateLabel: formatIsoReadable(state.prdDate),
+      wrhDate: state.wrhDate,
+      wrhDateLabel: formatIsoReadable(state.wrhDate),
+      bomName: activeVer?.name || `BOM ${state.activeBomVersionId}`,
+      totalBox: totalBoxText,
+      createdBy: state.currentUser?.fullName || 'User',
+      items: needed.map((r) => ({
+        kodeSap: r.kodeSap,
+        bahanBaku: r.bahanBaku,
+        satuan: r.satuan,
+        kebutuhanText: formatNum(r.totalKebutuhan, 2),
+        prdText: state.prdAvailable ? formatNum(r.stokProduksi, 2) : '-',
+        wrhText: state.wrhAvailable ? formatNum(r.stokGudang, 2) : '-',
+        finalItrText: formatNum(r.finalItr, 2)
+      }))
+    };
+
+    const resp = await fetch('/api/telegram/send-itr', {
+      method: 'POST',
+      headers: getAuthHeaders(),
+      body: JSON.stringify(payload)
+    });
+    const data = await resp.json();
+    if (!data.ok) throw new Error(data.error || 'Gagal mengirim ke Telegram.');
+    alert(`Daftar kebutuhan ITR (${needed.length} item) berhasil dikirim ke Telegram!`);
+  } catch (err) {
+    alert('Gagal kirim Telegram: ' + err.message);
+  } finally {
+    if (btn) {
+      btn.disabled = false;
+      btn.innerHTML = origHtml;
+    }
   }
 }
 
@@ -2211,6 +2277,9 @@ function openMasterAdminModal() {
   document.getElementById('cfgAppTitle').value = state.appConfig.portal?.appTitle || '';
   document.getElementById('cfgBranchName').value = state.appConfig.portal?.branchName || '';
   document.getElementById('cfgAllowRegister').checked = state.appConfig.portal?.allowSelfRegister !== false;
+  document.getElementById('cfgTelegramBotToken').value = state.appConfig.telegram?.botToken || '';
+  document.getElementById('cfgTelegramChatId').value = state.appConfig.telegram?.chatId || '';
+  document.getElementById('cfgTelegramThreadId').value = state.appConfig.telegram?.threadId || '';
 
   document.getElementById('masterAdminModal').classList.remove('hidden');
 }
@@ -2575,6 +2644,7 @@ function initEvents() {
 
   document.getElementById('btnExportCsv')?.addEventListener('click', exportCsv);
   document.getElementById('btnPrintItr')?.addEventListener('click', () => window.print());
+  document.getElementById('btnSendTelegram')?.addEventListener('click', sendItrToTelegram);
 
   // Master Admin Events
   document.getElementById('btnOpenMasterAdmin')?.addEventListener('click', openMasterAdminModal);
@@ -2651,9 +2721,43 @@ function initEvents() {
         appTitle: document.getElementById('cfgAppTitle').value.trim() || DEFAULT_CLIENT_CONFIG.portal.appTitle,
         branchName: document.getElementById('cfgBranchName').value.trim() || DEFAULT_CLIENT_CONFIG.portal.branchName,
         allowSelfRegister: document.getElementById('cfgAllowRegister').checked
+      },
+      telegram: {
+        botToken: (document.getElementById('cfgTelegramBotToken')?.value || '').trim(),
+        chatId: (document.getElementById('cfgTelegramChatId')?.value || '').trim(),
+        threadId: (document.getElementById('cfgTelegramThreadId')?.value || '').trim()
       }
     };
-    await persistAppConfig(nextConfig, 'Hak akses dan pengaturan portal disimpan.');
+    await persistAppConfig(nextConfig, 'Hak akses, portal, dan setelan Telegram disimpan.');
+  });
+
+  document.getElementById('btnTestTelegram')?.addEventListener('click', async () => {
+    const btn = document.getElementById('btnTestTelegram');
+    const botToken = (document.getElementById('cfgTelegramBotToken')?.value || '').trim();
+    const chatId = (document.getElementById('cfgTelegramChatId')?.value || '').trim();
+    const threadId = (document.getElementById('cfgTelegramThreadId')?.value || '').trim();
+    if (!botToken || !chatId) {
+      showAdminFeedback('Isi Bot Token API dan Chat ID tujuan terlebih dahulu.', true);
+      return;
+    }
+    const orig = btn.textContent;
+    btn.disabled = true;
+    btn.textContent = 'Mengirim...';
+    try {
+      const resp = await fetch('/api/telegram/send-itr', {
+        method: 'POST',
+        headers: getAuthHeaders(),
+        body: JSON.stringify({ isTest: true, botToken, chatId, threadId })
+      });
+      const data = await resp.json();
+      if (!data.ok) throw new Error(data.error || 'Gagal tes kirim Telegram.');
+      showAdminFeedback(`Tes kirim Telegram berhasil (${data.sentTo} tujuan). Jangan lupa klik Simpan Hak Akses & Portal.`);
+    } catch (err) {
+      showAdminFeedback(err.message, true);
+    } finally {
+      btn.disabled = false;
+      btn.textContent = orig;
+    }
   });
 
   // Escape closes any open modal

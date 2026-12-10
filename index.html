@@ -273,7 +273,11 @@
                 <div class="bento-pill-body">
                   <span class="bento-pill-kicker">Dokumen &amp; Ekspor</span>
                   <div class="bento-warm-actions">
-                    <button type="button" id="btnPrintItr" class="btn btn-outline-pill">Cetak Form ITR</button>
+                    <button type="button" id="btnPrintItr" class="btn btn-outline-pill">Cetak Form</button>
+                    <button type="button" id="btnSendTelegram" class="btn btn-sm btn-warm-ghost" title="Kirim daftar kebutuhan ITR ke Telegram">
+                      <svg class="ico ico-sm" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><line x1="22" y1="2" x2="11" y2="13"/><polygon points="22 2 15 22 11 13 2 9 22 2"/></svg>
+                      <span>Telegram</span>
+                    </button>
                     <button type="button" id="btnExportCsv" class="btn btn-sm btn-warm-ghost">CSV</button>
                   </div>
                 </div>
@@ -719,6 +723,29 @@
               <input type="checkbox" id="cfgAllowRegister" />
               <span>Izinkan pendaftaran akun mandiri (tab Registrasi di halaman login)</span>
             </label>
+          </div>
+
+          <div class="admin-box" style="margin-top:12px;">
+            <h4>Pengaturan Bot Telegram (Kirim Kebutuhan ITR)</h4>
+            <div class="admin-portal-fields">
+              <div class="bom-field">
+                <label for="cfgTelegramBotToken">Bot Token API (dari BotFather)</label>
+                <input type="password" id="cfgTelegramBotToken" class="form-control form-control-sm" placeholder="123456789:AAH..." autocomplete="off" />
+              </div>
+              <div class="bom-field">
+                <label for="cfgTelegramChatId">Chat ID / Group ID Tujuan</label>
+                <input type="text" id="cfgTelegramChatId" class="form-control form-control-sm" placeholder="Contoh: -1001234567890 (pisah koma jika banyak)" />
+              </div>
+            </div>
+            <div class="admin-portal-fields" style="margin-top:8px;align-items:end;">
+              <div class="bom-field">
+                <label for="cfgTelegramThreadId">Topic / Thread ID (Opsional, khusus Group Forum)</label>
+                <input type="text" id="cfgTelegramThreadId" class="form-control form-control-sm" placeholder="Kosongkan jika bukan forum" />
+              </div>
+              <div class="bom-field bom-field-submit">
+                <button type="button" id="btnTestTelegram" class="btn btn-sm btn-outline">Tes Kirim Telegram</button>
+              </div>
+            </div>
           </div>
 
           <div class="admin-pane-footer">
