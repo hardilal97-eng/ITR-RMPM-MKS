@@ -887,7 +887,7 @@ function renderTable() {
         : `<span class="missing-val">Belum ada</span>`;
 
       return `
-        <tr class="${r.needItr ? 'row-need-itr' : ''}">
+        <tr class="${r.needItr ? 'row-need-itr' : 'print-hide-zero'}">
           <td class="col-no">${i + 1}</td>
           <td><span class="sap-code sap-${r.category}">${r.kodeSap}</span></td>
           <td>
@@ -900,9 +900,9 @@ function renderTable() {
           <td class="col-num">${formatNum(r.totalKebutuhan, 3)}</td>
           <td class="col-num">${prdCellHtml}</td>
           <td class="col-num">${wrhCellHtml}</td>
-          <td class="col-num ${selClass}">${selPrefix}${formatNum(r.selisih, 2)}</td>
+          <td class="col-num no-print ${selClass}">${selPrefix}${formatNum(r.selisih, 2)}</td>
           <td class="col-num">${formatNum(r.bulky, 2)}</td>
-          <td class="col-num">${saranHtml}</td>
+          <td class="col-num no-print">${saranHtml}</td>
           <td class="col-num col-final-cell">
             <input
               type="number"
@@ -914,7 +914,7 @@ function renderTable() {
               value="${r.finalItr}"
             />
           </td>
-          <td>${statusHtml}</td>
+          <td class="no-print">${statusHtml}</td>
         </tr>
       `;
     })

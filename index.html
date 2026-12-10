@@ -243,9 +243,9 @@
         </div>
 
         <div class="print-only-header">
-          <img src="assets/logo-agrinesia.jpg" alt="Agrinesia" width="145" height="45" />
-          <div>
-            <h2>FORM FINAL ITR RMPM: PRODUKSI MAKASSAR</h2>
+          <img src="assets/logo-agrinesia.jpg" alt="Agrinesia" width="105" height="33" />
+          <div class="print-header-text">
+            <h2>FORM PERMINTAAN TRANSFER BAHAN BAKU (ITR)</h2>
             <p id="printMetaInfo"></p>
           </div>
         </div>
@@ -263,11 +263,11 @@
                 <th class="col-num sortable" scope="col" data-sort="totalKebutuhan" aria-sort="none"><button type="button" class="sort-btn sort-btn-right">Kebutuhan</button></th>
                 <th class="col-num sortable" scope="col" data-sort="stokProduksi" aria-sort="none"><button type="button" class="sort-btn sort-btn-right">Stock PRD</button></th>
                 <th class="col-num sortable" scope="col" data-sort="stokGudang" aria-sort="none"><button type="button" class="sort-btn sort-btn-right">Stock WHS</button></th>
-                <th class="col-num sortable" scope="col" data-sort="selisih" aria-sort="none"><button type="button" class="sort-btn sort-btn-right">Selisih</button></th>
+                <th class="col-num sortable no-print" scope="col" data-sort="selisih" aria-sort="none"><button type="button" class="sort-btn sort-btn-right">Selisih</button></th>
                 <th class="col-num sortable" scope="col" data-sort="bulky" aria-sort="none"><button type="button" class="sort-btn sort-btn-right">Bulky</button></th>
-                <th class="col-num sortable" scope="col" data-sort="perluItr" aria-sort="none"><button type="button" class="sort-btn sort-btn-right">Saran ITR</button></th>
-                <th class="col-num col-final" scope="col">Final ITR (Adjust)</th>
-                <th scope="col">Status</th>
+                <th class="col-num sortable no-print" scope="col" data-sort="perluItr" aria-sort="none"><button type="button" class="sort-btn sort-btn-right">Saran ITR</button></th>
+                <th class="col-num col-final" scope="col">Final ITR</th>
+                <th class="no-print" scope="col">Status</th>
               </tr>
             </thead>
             <tbody id="rmpmTableBody">
@@ -276,6 +276,21 @@
               </tr>
             </tbody>
           </table>
+        </div>
+
+        <div class="print-only-footer">
+          <div class="print-sign-box">
+            <span>Diminta Oleh (Produksi)</span>
+            <div class="print-sign-line"></div>
+          </div>
+          <div class="print-sign-box">
+            <span>Disiapkan Oleh (Gudang WHS)</span>
+            <div class="print-sign-line"></div>
+          </div>
+          <div class="print-sign-box">
+            <span>Mengetahui (SPV / PPIC)</span>
+            <div class="print-sign-line"></div>
+          </div>
         </div>
       </section>
     </main>

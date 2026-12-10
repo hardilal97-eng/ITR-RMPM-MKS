@@ -1213,7 +1213,10 @@ select:disabled {
 .admin-user-email { display: block; font-size: 11.5px; color: var(--text-muted); }
 .admin-inline-actions { display: inline-flex; gap: 6px; justify-content: flex-end; }
 
-.print-only-header { display: none; }
+.print-only-header,
+.print-only-footer {
+  display: none;
+}
 
 @media (max-width: 1120px) {
   .compact-top-row { grid-template-columns: repeat(2, minmax(0, 1fr)); }
@@ -1251,14 +1254,169 @@ select:disabled {
 }
 
 @media print {
-  .skip-link, .auth-portal, .topbar, .compact-control, .step-head, .table-toolbar, .site-footer {
+  @page {
+    size: A4 portrait;
+    margin: 7mm 9mm;
+  }
+
+  .skip-link,
+  .auth-portal,
+  .topbar,
+  .compact-control,
+  .step-head,
+  .table-toolbar,
+  .missing-banner,
+  .site-footer,
+  .no-print,
+  .bom-hint {
     display: none !important;
   }
-  body { background: #ffffff; font-size: 11px; }
-  .card { border: none; box-shadow: none; }
-  .step-card { padding: 0; }
-  .print-only-header { display: flex; align-items: center; gap: 14px; margin-bottom: 12px; border-bottom: 2px solid #000000; padding-bottom: 8px; }
-  .table-responsive { max-height: none; overflow: visible; border: none; }
-  .data-table thead th { position: static; background: #eeeeee !important; color: #000000 !important; border: 1px solid #71717a; }
-  .data-table tbody td { border: 1px solid #a1a1aa; }
+
+  body {
+    background: #ffffff;
+    color: #000000;
+    font-size: 9px;
+    line-height: 1.2;
+  }
+
+  .container,
+  .main-flow {
+    max-width: none;
+    padding: 0;
+    margin: 0;
+    gap: 0;
+  }
+
+  .card,
+  .step-card {
+    border: none;
+    box-shadow: none;
+    padding: 0;
+  }
+
+  .print-only-header {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 12px;
+    margin-bottom: 6px;
+    border-bottom: 1.5px solid #000000;
+    padding-bottom: 5px;
+  }
+
+  .print-only-header img {
+    width: 96px;
+    height: auto;
+  }
+
+  .print-header-text {
+    text-align: right;
+  }
+
+  .print-header-text h2 {
+    font-size: 12px;
+    font-weight: 800;
+    letter-spacing: 0.02em;
+    margin: 0;
+  }
+
+  .print-header-text p {
+    font-size: 8.5px;
+    color: #333333;
+    margin-top: 2px;
+  }
+
+  .table-responsive {
+    max-height: none;
+    overflow: visible;
+    border: none;
+  }
+
+  .data-table {
+    font-size: 8.5px;
+    border-collapse: collapse;
+    width: 100%;
+  }
+
+  .data-table thead th {
+    position: static;
+    background: #f1f5f9 !important;
+    color: #000000 !important;
+    border: 0.75px solid #64748b;
+    padding: 3px 5px;
+    font-size: 8px;
+    -webkit-print-color-adjust: exact;
+    print-color-adjust: exact;
+  }
+
+  .data-table tbody tr.print-hide-zero {
+    display: none !important;
+  }
+
+  .data-table tbody td {
+    border: 0.75px solid #94a3b8;
+    padding: 2.5px 5px;
+    background: #ffffff !important;
+    color: #000000 !important;
+  }
+
+  .sap-code,
+  .uom-badge {
+    border: none;
+    background: transparent !important;
+    color: #000000 !important;
+    padding: 0;
+    font-size: 8.5px;
+  }
+
+  .material-btn {
+    padding: 0;
+    font-size: 8.5px;
+    color: #000000 !important;
+  }
+
+  .col-num,
+  .col-no {
+    font-size: 8.5px;
+  }
+
+  .col-final-cell {
+    background: #f8fafc !important;
+    -webkit-print-color-adjust: exact;
+    print-color-adjust: exact;
+  }
+
+  .final-itr-input {
+    border: none !important;
+    background: transparent !important;
+    color: #000000 !important;
+    font-size: 9px;
+    font-weight: 800;
+    width: 54px;
+    min-height: 0;
+    padding: 0;
+    text-align: right;
+  }
+
+  .print-only-footer {
+    display: grid;
+    grid-template-columns: repeat(3, 1fr);
+    gap: 18px;
+    margin-top: 12px;
+    break-inside: avoid;
+    page-break-inside: avoid;
+  }
+
+  .print-sign-box {
+    text-align: center;
+    font-size: 8.5px;
+    font-weight: 600;
+    color: #000000;
+  }
+
+  .print-sign-line {
+    margin: 28px auto 0;
+    width: 75%;
+    border-bottom: 0.75px solid #000000;
+  }
 }
