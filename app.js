@@ -2342,6 +2342,30 @@ async function buildFormItrCanvas() {
   }
 }
 
+function buildFormItrPdfFromCanvas(canvas) {
+  if (!window.jspdf || !window.jspdf.jsPDF) {
+    throw new Error('Library PDF belum termuat. Refresh halaman lalu coba lagi.');
+  }
+  const imgData = canvas.toDataURL('image/png');
+  const { jsPDF } = window.jspdf;
+  const pdf = new jsPDF({ orientation: 'portrait', unit: 'mm', format: 'a4' });
+  const pageW = 210;
+  const pageH = 297;
+  const margin = 8;
+  const maxW = pageW - margin * 2;
+  const maxH = pageH - margin * 2;
+
+  let renderW = maxW;
+  let renderH = (canvas.height * renderW) / canvas.width;
+  if (renderH > maxH) {
+    renderH = maxH;
+    renderW = (canvas.width * renderH) / canvas.height;
+  }
+  const offsetX = (pageW - renderW) / 2;
+  pdf.addImage(imgData, 'PNG', offsetX, margin, renderW, renderH, undefined, 'FAST');
+  return pdf;
+}
+
 async function exportFormItrDocument(format = 'pdf') {
   const btn = document.getElementById(format === 'png' ? 'btnDownloadItrPng' : 'btnDownloadItrPdf');
   const origText = btn ? btn.textContent : '';
@@ -2351,11 +2375,10 @@ async function exportFormItrDocument(format = 'pdf') {
   }
   try {
     const canvas = await buildFormItrCanvas();
-    const imgData = canvas.toDataURL('image/png');
 
     if (format === 'png') {
       const a = document.createElement('a');
-      a.href = imgData;
+      a.href = canvas.toDataURL('image/png');
       a.download = `Form_ITR_Agrinesia_${state.spkDate}.png`;
       document.body.appendChild(a);
       a.click();
@@ -2363,25 +2386,7 @@ async function exportFormItrDocument(format = 'pdf') {
       return;
     }
 
-    if (!window.jspdf || !window.jspdf.jsPDF) {
-      throw new Error('Library PDF belum termuat. Refresh halaman lalu coba lagi.');
-    }
-    const { jsPDF } = window.jspdf;
-    const pdf = new jsPDF({ orientation: 'portrait', unit: 'mm', format: 'a4' });
-    const pageW = 210;
-    const pageH = 297;
-    const margin = 8;
-    const maxW = pageW - margin * 2;
-    const maxH = pageH - margin * 2;
-
-    let renderW = maxW;
-    let renderH = (canvas.height * renderW) / canvas.width;
-    if (renderH > maxH) {
-      renderH = maxH;
-      renderW = (canvas.width * renderH) / canvas.height;
-    }
-    const offsetX = (pageW - renderW) / 2;
-    pdf.addImage(imgData, 'PNG', offsetX, margin, renderW, renderH, undefined, 'FAST');
+    const pdf = buildFormItrPdfFromCanvas(canvas);
     pdf.save(`Form_ITR_Agrinesia_${state.spkDate}.pdf`);
   } catch (err) {
     alert(err.message);
@@ -2401,7 +2406,7 @@ async function sendItrToTelegram() {
   }
 
   const ok = confirm(
-    `Kirim daftar kebutuhan ITR (${needed.length} item) untuk SPK ${formatIsoReadable(state.spkDate)} ke Telegram?`
+    `Kirim Form ITR (Gambar PNG + PDF, ${needed.length} item) untuk SPK ${formatIsoReadable(state.spkDate)} ke Telegram?`
   );
   if (!ok) return;
 
@@ -2413,37 +2418,52 @@ async function sendItrToTelegram() {
   }
 
   try {
+    const canvas = await buildFormItrCanvas();
+    const pngBlob = await new Promise((resolve, reject) => {
+      canvas.toBlob((blob) => (blob ? resolve(blob) : reject(new Error('Gagal membuat gambar PNG.'))), 'image/png');
+    });
+    const pdf = buildFormItrPdfFromCanvas(canvas);
+    const pdfBlob = pdf.output('blob');
+
     const activeVer = state.bomVersions.find((v) => Number(v.id) === state.activeBomVersionId);
+    const bomName = activeVer?.name || `BOM ${state.activeBomVersionId}`;
     const totalBoxText = document.getElementById('totalSpkBoxes')?.textContent || '0 Box';
-    const payload = {
-      spkDate: state.spkDate,
-      spkDateLabel: formatIsoReadable(state.spkDate),
-      prdDate: state.prdDate,
-      prdDateLabel: formatIsoReadable(state.prdDate),
-      wrhDate: state.wrhDate,
-      wrhDateLabel: formatIsoReadable(state.wrhDate),
-      bomName: activeVer?.name || `BOM ${state.activeBomVersionId}`,
-      totalBox: totalBoxText,
-      createdBy: state.currentUser?.fullName || 'User',
-      items: needed.map((r) => ({
-        kodeSap: r.kodeSap,
-        bahanBaku: r.bahanBaku,
-        satuan: r.satuan,
-        kebutuhanText: formatNum(r.totalKebutuhan, 2),
-        prdText: state.prdAvailable ? formatNum(r.stokProduksi, 2) : '-',
-        wrhText: state.wrhAvailable ? formatNum(r.stokGudang, 2) : '-',
-        finalItrText: formatNum(r.finalItr, 2)
-      }))
-    };
+    const createdBy = state.currentUser?.fullName || 'User';
+    const baseName = `Form_ITR_Agrinesia_${state.spkDate}`;
+
+    const escHtml = (s) =>
+      String(s ?? '')
+        .replace(/&/g, '&amp;')
+        .replace(/</g, '&lt;')
+        .replace(/>/g, '&gt;');
+
+    const caption =
+      `📦 <b>FORM PERMINTAAN ITR RMPM - AGRINESIA MAKASSAR</b>\n` +
+      `📅 SPK: <b>${escHtml(formatIsoReadable(state.spkDate))}</b> (${escHtml(totalBoxText)})\n` +
+      `📋 BOM: ${escHtml(bomName)}\n` +
+      `📊 Stock PRD: ${escHtml(formatIsoReadable(state.prdDate))} | WHS: ${escHtml(formatIsoReadable(state.wrhDate))}\n` +
+      `🧾 Total Item ITR: <b>${needed.length} item</b>\n` +
+      `👤 Oleh: ${escHtml(createdBy)}`;
+
+    const pdfCaption = `📄 <b>File PDF Form ITR (1 Halaman A4)</b> | SPK ${escHtml(formatIsoReadable(state.spkDate))}`;
+
+    const formData = new FormData();
+    formData.append('photo', pngBlob, `${baseName}.png`);
+    formData.append('pdf', pdfBlob, `${baseName}.pdf`);
+    formData.append('caption', caption);
+    formData.append('pdfCaption', pdfCaption);
+
+    const token = localStorage.getItem(AUTH_TOKEN_KEY) || '';
+    const headers = token && !token.startsWith('local_') ? { Authorization: `Bearer ${token}` } : {};
 
     const resp = await fetch('/api/telegram/send-itr', {
       method: 'POST',
-      headers: getAuthHeaders(),
-      body: JSON.stringify(payload)
+      headers,
+      body: formData
     });
     const data = await resp.json();
-    if (!data.ok) throw new Error(data.error || 'Gagal mengirim ke Telegram.');
-    alert(`Daftar kebutuhan ITR (${needed.length} item) berhasil dikirim ke Telegram!`);
+    if (!data.ok) throw new Error(data.error || 'Gagal mengirim Form ITR ke Telegram.');
+    alert(`Form ITR (Gambar PNG + PDF) berhasil dikirim ke Telegram!`);
   } catch (err) {
     alert('Gagal kirim Telegram: ' + err.message);
   } finally {

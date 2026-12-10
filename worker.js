@@ -637,14 +637,95 @@ export default {
       }
     }
 
-    // Kirim Kebutuhan ITR ke Telegram (Bot Token & Chat ID tersimpan di D1 Master Admin)
+    // Kirim Kebutuhan ITR ke Telegram (mendukung Gambar PNG + PDF via multipart/form-data, dan Tes Koneksi via JSON)
     if (url.pathname === '/api/telegram/send-itr' && request.method === 'POST') {
       try {
-        const body = await request.json();
         const cfg = await getAppConfigFromDb(env.DB);
         const actor = env.DB ? await getSessionUser(request, env.DB) : null;
         const isMaster = actor && actor.role === 'master_admin';
+        const contentType = (request.headers.get('content-type') || '').toLowerCase();
 
+        if (contentType.includes('multipart/form-data')) {
+          const botToken = String(cfg.telegram?.botToken || '').trim();
+          const rawChatId = String(cfg.telegram?.chatId || '').trim();
+          const threadId = String(cfg.telegram?.threadId || '').trim();
+
+          if (!botToken || !rawChatId) {
+            return jsonResponse(
+              { ok: false, error: 'Bot Token atau Chat ID Telegram belum diatur. Silakan isi di Master Admin -> Hak Akses & Portal.' },
+              400
+            );
+          }
+
+          const chatIds = rawChatId
+            .split(/[\n,;]+/)
+            .map((s) => s.trim())
+            .filter(Boolean);
+          if (chatIds.length === 0) {
+            return jsonResponse({ ok: false, error: 'Chat ID Telegram tujuan tidak valid.' }, 400);
+          }
+
+          const inForm = await request.formData();
+          const photoFile = inForm.get('photo');
+          const pdfFile = inForm.get('pdf');
+          const caption = String(inForm.get('caption') || '').trim();
+          const pdfCaption = String(inForm.get('pdfCaption') || '').trim();
+
+          if (!photoFile && !pdfFile) {
+            return jsonResponse({ ok: false, error: 'File gambar/PDF Form ITR tidak ditemukan.' }, 400);
+          }
+
+          const photoBuf = photoFile && typeof photoFile.arrayBuffer === 'function' ? await photoFile.arrayBuffer() : null;
+          const photoName = photoFile?.name || 'Form_ITR.png';
+          const pdfBuf = pdfFile && typeof pdfFile.arrayBuffer === 'function' ? await pdfFile.arrayBuffer() : null;
+          const pdfName = pdfFile?.name || 'Form_ITR.pdf';
+
+          for (const cid of chatIds) {
+            if (photoBuf) {
+              const fdPhoto = new FormData();
+              fdPhoto.append('chat_id', cid);
+              fdPhoto.append('photo', new Blob([photoBuf], { type: 'image/png' }), photoName);
+              if (caption) {
+                fdPhoto.append('caption', caption.slice(0, 1020));
+                fdPhoto.append('parse_mode', 'HTML');
+              }
+              if (threadId && /^\d+$/.test(threadId)) fdPhoto.append('message_thread_id', threadId);
+
+              const rPhoto = await fetch(`https://api.telegram.org/bot${botToken}/sendPhoto`, {
+                method: 'POST',
+                body: fdPhoto
+              });
+              const dPhoto = await rPhoto.json();
+              if (!rPhoto.ok || !dPhoto.ok) {
+                throw new Error(`Telegram Photo (${cid}): ${dPhoto.description || 'Gagal kirim gambar'}`);
+              }
+            }
+
+            if (pdfBuf) {
+              const fdPdf = new FormData();
+              fdPdf.append('chat_id', cid);
+              fdPdf.append('document', new Blob([pdfBuf], { type: 'application/pdf' }), pdfName);
+              if (pdfCaption) {
+                fdPdf.append('caption', pdfCaption.slice(0, 1020));
+                fdPdf.append('parse_mode', 'HTML');
+              }
+              if (threadId && /^\d+$/.test(threadId)) fdPdf.append('message_thread_id', threadId);
+
+              const rPdf = await fetch(`https://api.telegram.org/bot${botToken}/sendDocument`, {
+                method: 'POST',
+                body: fdPdf
+              });
+              const dPdf = await rPdf.json();
+              if (!rPdf.ok || !dPdf.ok) {
+                throw new Error(`Telegram PDF (${cid}): ${dPdf.description || 'Gagal kirim PDF'}`);
+              }
+            }
+          }
+
+          return jsonResponse({ ok: true, sentTo: chatIds.length, sentPhoto: Boolean(photoBuf), sentPdf: Boolean(pdfBuf) });
+        }
+
+        const body = await request.json();
         const botToken = (isMaster && body.isTest && body.botToken ? String(body.botToken) : cfg.telegram?.botToken || '').trim();
         const rawChatId = (isMaster && body.isTest && body.chatId ? String(body.chatId) : cfg.telegram?.chatId || '').trim();
         const threadId = (isMaster && body.isTest && body.threadId !== undefined ? String(body.threadId) : cfg.telegram?.threadId || '').trim();
