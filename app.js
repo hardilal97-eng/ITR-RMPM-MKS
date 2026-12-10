@@ -518,7 +518,19 @@ function recalculateAllRows() {
   });
 }
 
-// Render KPI Cards & Tab Counts
+function setRingProgress(circleId, pctId, pct) {
+  const safePct = Math.max(0, Math.min(100, Math.round(pct)));
+  const circle = document.getElementById(circleId);
+  const label = document.getElementById(pctId);
+  if (circle) {
+    const circumference = 138.23;
+    circle.style.strokeDashoffset = String(circumference - (circumference * safePct) / 100);
+  }
+  if (label) {
+    label.textContent = `${safePct}%`;
+  }
+}
+
 function renderSummaryAndKpis() {
   const totalItems = state.computedRows.length;
   const needItrItems = state.computedRows.filter((r) => r.needItr);
@@ -527,29 +539,83 @@ function renderSummaryAndKpis() {
 
   let totalBoxes = 0;
   let activeVariants = 0;
+  const variantRows = [];
   state.spkData.variants.forEach((v) => {
     const qty = getEffectiveSpkQtyForVariant(v.nameUpper);
     totalBoxes += qty;
     if (qty > 0) activeVariants++;
+    variantRows.push({ name: v.name, qty });
   });
 
-  document.getElementById('kpiNeedItrCount').textContent = `${needItrItems.length} Item`;
   const pctNeed = totalItems > 0 ? Math.round((needItrItems.length / totalItems) * 100) : 0;
-  document.getElementById('kpiNeedItrSub').textContent = `${pctNeed}% dari ${totalItems} bahan baku perlu ditransfer`;
+  const pctSafe = totalItems > 0 ? Math.round((safeItems.length / totalItems) * 100) : 0;
+  const pctWrh = totalItems > 0 ? Math.round((wrhAlertItems.length / totalItems) * 100) : 0;
+  const pctSpk = state.spkData.variants.length > 0
+    ? Math.round((activeVariants / state.spkData.variants.length) * 100)
+    : 0;
 
-  document.getElementById('kpiSafeCount').textContent = `${safeItems.length} Item`;
-  document.getElementById('kpiSafeSub').textContent = `Stok di lantai produksi mencukupi`;
+  document.getElementById('kpiNeedItrCount').textContent = `${needItrItems.length}`;
+  document.getElementById('kpiNeedItrSub').textContent = `${needItrItems.length} dari ${totalItems} item perlu ITR`;
+  setRingProgress('ringNeedItr', 'pctNeedItr', pctNeed);
 
-  document.getElementById('kpiWrhAlertCount').textContent = `${wrhAlertItems.length} Item`;
+  document.getElementById('kpiSafeCount').textContent = `${safeItems.length}`;
+  document.getElementById('kpiSafeSub').textContent = `Stok produksi mencukupi`;
+  setRingProgress('ringSafe', 'pctSafe', pctSafe);
+
+  document.getElementById('kpiWrhAlertCount').textContent = `${wrhAlertItems.length}`;
   document.getElementById('kpiWrhAlertSub').textContent =
     wrhAlertItems.length > 0
-      ? `Perhatian: ${wrhAlertItems.length} item stok gudang < Perlu ITR`
-      : `Semua stok gudang cukup untuk memenuhi ITR`;
+      ? `${wrhAlertItems.length} item stok WRH < ITR`
+      : `Semua stok gudang cukup`;
+  setRingProgress('ringWrhAlert', 'pctWrhAlert', pctWrh);
 
-  document.getElementById('kpiSpkTotalBoxes').textContent = `${formatNum(totalBoxes, 0)} Box`;
-  document.getElementById('kpiSpkActiveVariants').textContent = `${activeVariants} dari ${state.spkData.variants.length} varian kue diproduksi`;
+  document.getElementById('kpiSpkTotalBoxes').textContent = `${formatNum(totalBoxes, 0)}`;
+  document.getElementById('kpiSpkActiveVariants').textContent = `${activeVariants} dari ${state.spkData.variants.length} varian aktif`;
+  setRingProgress('ringSpkActive', 'pctSpkActive', pctSpk);
 
-  // Update badge jumlah pada filter tab
+  const dateChip = document.getElementById('overviewDateChip');
+  if (dateChip) {
+    dateChip.textContent = `Tanggal SPK: ${formatIsoToReadable(state.selectedSpkIsoDate)}`;
+  }
+
+  // Semi-Circle Readiness Gauge (Kesiapan Stok Produksi)
+  const gaugeArc = document.getElementById('readinessGaugeArc');
+  const gaugeVal = document.getElementById('readinessPctValue');
+  const gaugeSub = document.getElementById('readinessSubText');
+  if (gaugeArc) {
+    const arcLen = 270.18;
+    gaugeArc.style.strokeDashoffset = String(arcLen - (arcLen * pctSafe) / 100);
+  }
+  if (gaugeVal) gaugeVal.textContent = `${pctSafe}%`;
+  if (gaugeSub) gaugeSub.textContent = `${safeItems.length} dari ${totalItems} item aman tanpa ITR`;
+
+  // Distribusi Target SPK per Varian Kue
+  const barsContainer = document.getElementById('spkDistributionBars');
+  if (barsContainer) {
+    const sorted = [...variantRows].sort((a, b) => b.qty - a.qty).slice(0, 5);
+    if (sorted.length === 0 || totalBoxes === 0) {
+      barsContainer.innerHTML = `<div class="empty-inline">Belum ada target box pada tanggal SPK ini. Isi angka Box di bagian Input SPK.</div>`;
+    } else {
+      barsContainer.innerHTML = sorted
+        .map((item, i) => {
+          const share = totalBoxes > 0 ? Math.round((item.qty / totalBoxes) * 100) : 0;
+          const barClass = i === 0 ? 'prog-bar bar-warm' : 'prog-bar';
+          return `
+            <div class="prog-item">
+              <div class="prog-row">
+                <span class="prog-name">${item.name}</span>
+                <span class="prog-val">${formatNum(item.qty, 0)} Box (${share}%)</span>
+              </div>
+              <div class="prog-track">
+                <div class="${barClass}" style="width: ${share}%"></div>
+              </div>
+            </div>
+          `;
+        })
+        .join('');
+    }
+  }
+
   document.getElementById('countAll').textContent = totalItems;
   document.getElementById('countNeedItr').textContent = needItrItems.length;
   document.getElementById('countSafe').textContent = safeItems.length;
@@ -952,12 +1018,11 @@ function exportCurrentTableToCsv() {
   URL.revokeObjectURL(url);
 }
 
-// Set status indikator koneksi
 function setSyncStatus(mode, text) {
   const box = document.getElementById('syncStatus');
   const txt = document.getElementById('syncText');
-  box.className = `sync-status ${mode}`;
-  txt.textContent = text;
+  if (box) box.className = `sync-pill ${mode}`;
+  if (txt) txt.textContent = text;
 }
 
 // Ambil BOM dari Cloudflare Worker / D1 Database (/api/bom), dengan fallback ke Google Sheets
@@ -1484,9 +1549,281 @@ function initEventListeners() {
       alert(err.message);
     }
   });
+  // Header quick search synced with table search
+  const topSearch = document.getElementById('topSearchInput');
+  const tableSearch = document.getElementById('searchInput');
+  if (topSearch && tableSearch) {
+    topSearch.addEventListener('input', (e) => {
+      state.searchQuery = e.target.value;
+      tableSearch.value = e.target.value;
+      renderTable();
+    });
+    tableSearch.addEventListener('input', (e) => {
+      topSearch.value = e.target.value;
+    });
+  }
+
+  document.getElementById('btnHeaderPrint')?.addEventListener('click', () => window.print());
+  document.getElementById('btnAnalyticsExport')?.addEventListener('click', exportCurrentTableToCsv);
+
+  document.querySelectorAll('.side-nav-item[href^="#"]').forEach((link) => {
+    link.addEventListener('click', () => {
+      document.querySelectorAll('.side-nav-item[href^="#"]').forEach((el) => el.classList.remove('active'));
+      link.classList.add('active');
+    });
+  });
+
+  document.getElementById('btnLogout')?.addEventListener('click', handleLogout);
+}
+
+// =========================================================
+// AUTENTIKASI PORTAL AGRINESIA (CLOUDFLARE D1 + FALLBACK)
+// =========================================================
+const AUTH_TOKEN_KEY = 'agrinesia_itr_auth_token';
+const AUTH_USER_KEY = 'agrinesia_itr_auth_user';
+const LOCAL_USERS_KEY = 'agrinesia_itr_local_users';
+
+function showAuthFeedback(message, isError = true) {
+  const box = document.getElementById('authFeedback');
+  if (!box) return;
+  box.textContent = message;
+  box.className = `auth-feedback ${isError ? 'is-error' : 'is-success'}`;
+  box.classList.remove('hidden');
+}
+
+function clearAuthFeedback() {
+  const box = document.getElementById('authFeedback');
+  if (box) box.classList.add('hidden');
+}
+
+function switchAuthTab(mode) {
+  const isLogin = mode === 'login';
+  document.getElementById('tabLogin').classList.toggle('active', isLogin);
+  document.getElementById('tabLogin').setAttribute('aria-selected', String(isLogin));
+  document.getElementById('tabRegister').classList.toggle('active', !isLogin);
+  document.getElementById('tabRegister').setAttribute('aria-selected', String(!isLogin));
+  document.getElementById('formLogin').classList.toggle('hidden', !isLogin);
+  document.getElementById('formRegister').classList.toggle('hidden', isLogin);
+  clearAuthFeedback();
+}
+
+function getInitials(fullName) {
+  const parts = String(fullName || 'AG').trim().split(/\s+/).filter(Boolean);
+  if (parts.length === 0) return 'AG';
+  if (parts.length === 1) return parts[0].slice(0, 2).toUpperCase();
+  return (parts[0][0] + parts[parts.length - 1][0]).toUpperCase();
+}
+
+let dashboardInitialized = false;
+function enterDashboard(user) {
+  const firstName = String(user.fullName || 'Tim Produksi').trim().split(/\s+/)[0];
+  document.getElementById('userGreeting').textContent = `Halo, ${firstName}!`;
+  document.getElementById('userDisplayName').textContent = user.fullName || 'Pengguna';
+  document.getElementById('userDisplayDept').textContent = user.department || 'Produksi';
+  document.getElementById('userAvatarInitials').textContent = getInitials(user.fullName);
+
+  document.getElementById('authPortal').classList.add('hidden');
+  document.getElementById('appShell').classList.remove('hidden');
+
+  if (!dashboardInitialized) {
+    dashboardInitialized = true;
+    loadAllSpreadsheetData(false);
+  }
+}
+
+function showAuthPortal() {
+  document.getElementById('appShell').classList.add('hidden');
+  document.getElementById('authPortal').classList.remove('hidden');
+}
+
+async function handleLogout() {
+  const token = localStorage.getItem(AUTH_TOKEN_KEY);
+  localStorage.removeItem(AUTH_TOKEN_KEY);
+  localStorage.removeItem(AUTH_USER_KEY);
+  if (token && window.location.protocol.startsWith('http')) {
+    try {
+      await fetch('/api/auth/logout', {
+        method: 'POST',
+        headers: { Authorization: `Bearer ${token}` }
+      });
+    } catch (e) {
+      // ignore network error on logout
+    }
+  }
+  showAuthPortal();
+  switchAuthTab('login');
+}
+
+function getLocalUsers() {
+  try {
+    return JSON.parse(localStorage.getItem(LOCAL_USERS_KEY) || '[]');
+  } catch (e) {
+    return [];
+  }
+}
+
+function saveLocalUsers(users) {
+  try {
+    localStorage.setItem(LOCAL_USERS_KEY, JSON.stringify(users));
+  } catch (e) {
+    // ignore storage errors
+  }
+}
+
+function initAuthPortal() {
+  document.getElementById('tabLogin')?.addEventListener('click', () => switchAuthTab('login'));
+  document.getElementById('tabRegister')?.addEventListener('click', () => switchAuthTab('register'));
+  document.getElementById('linkToRegister')?.addEventListener('click', () => switchAuthTab('register'));
+  document.getElementById('linkToLogin')?.addEventListener('click', () => switchAuthTab('login'));
+
+  document.getElementById('formRegister')?.addEventListener('submit', async (e) => {
+    e.preventDefault();
+    clearAuthFeedback();
+    const fullName = document.getElementById('regName').value.trim();
+    const email = document.getElementById('regEmail').value.trim().toLowerCase();
+    const department = document.getElementById('regDepartment').value;
+    const password = document.getElementById('regPassword').value;
+
+    if (fullName.length < 2) return showAuthFeedback('Nama lengkap minimal 2 karakter.');
+    if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) return showAuthFeedback('Masukkan alamat email yang valid.');
+    if (password.length < 6) return showAuthFeedback('Kata sandi minimal 6 karakter.');
+
+    const btn = document.getElementById('btnSubmitRegister');
+    btn.disabled = true;
+    btn.textContent = 'Mendaftarkan akun...';
+
+    try {
+      let result = null;
+      if (window.location.protocol.startsWith('http')) {
+        const resp = await fetch('/api/auth/register', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ fullName, email, department, password })
+        });
+        const data = await resp.json();
+        if (resp.status !== 503) {
+          if (!data.ok) throw new Error(data.error || 'Gagal mendaftar.');
+          result = data;
+        }
+      }
+
+      if (!result) {
+        const users = getLocalUsers();
+        if (users.some((u) => u.email === email)) {
+          throw new Error('Email sudah terdaftar. Silakan masuk.');
+        }
+        const newUser = { id: Date.now(), fullName, email, department, password };
+        users.push(newUser);
+        saveLocalUsers(users);
+        result = {
+          token: `local_${Date.now()}`,
+          user: { id: newUser.id, fullName, email, department }
+        };
+      }
+
+      localStorage.setItem(AUTH_TOKEN_KEY, result.token);
+      localStorage.setItem(AUTH_USER_KEY, JSON.stringify(result.user));
+      enterDashboard(result.user);
+    } catch (err) {
+      showAuthFeedback(err.message);
+    } finally {
+      btn.disabled = false;
+      btn.textContent = 'Daftar & Masuk';
+    }
+  });
+
+  document.getElementById('formLogin')?.addEventListener('submit', async (e) => {
+    e.preventDefault();
+    clearAuthFeedback();
+    const email = document.getElementById('loginEmail').value.trim().toLowerCase();
+    const password = document.getElementById('loginPassword').value;
+
+    if (!email || !password) return showAuthFeedback('Email dan kata sandi wajib diisi.');
+
+    const btn = document.getElementById('btnSubmitLogin');
+    btn.disabled = true;
+    btn.textContent = 'Memeriksa akun...';
+
+    try {
+      let result = null;
+      if (window.location.protocol.startsWith('http')) {
+        const resp = await fetch('/api/auth/login', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ email, password })
+        });
+        const data = await resp.json();
+        if (resp.status !== 503) {
+          if (!data.ok) throw new Error(data.error || 'Email atau kata sandi salah.');
+          result = data;
+        }
+      }
+
+      if (!result) {
+        const users = getLocalUsers();
+        const found = users.find((u) => u.email === email && u.password === password);
+        if (!found) throw new Error('Email atau kata sandi salah. Belum punya akun? Klik Registrasi.');
+        result = {
+          token: `local_${Date.now()}`,
+          user: { id: found.id, fullName: found.fullName, email: found.email, department: found.department }
+        };
+      }
+
+      localStorage.setItem(AUTH_TOKEN_KEY, result.token);
+      localStorage.setItem(AUTH_USER_KEY, JSON.stringify(result.user));
+      enterDashboard(result.user);
+    } catch (err) {
+      showAuthFeedback(err.message);
+    } finally {
+      btn.disabled = false;
+      btn.textContent = 'Masuk ke Dashboard';
+    }
+  });
+}
+
+async function restoreSessionOrShowAuth() {
+  const token = localStorage.getItem(AUTH_TOKEN_KEY);
+  const cachedUserRaw = localStorage.getItem(AUTH_USER_KEY);
+  if (!token || !cachedUserRaw) {
+    showAuthPortal();
+    return;
+  }
+
+  let cachedUser = null;
+  try {
+    cachedUser = JSON.parse(cachedUserRaw);
+  } catch (e) {
+    showAuthPortal();
+    return;
+  }
+
+  if (window.location.protocol.startsWith('http') && !token.startsWith('local_')) {
+    try {
+      const resp = await fetch('/api/auth/me', {
+        headers: { Authorization: `Bearer ${token}` }
+      });
+      const data = await resp.json();
+      if (data.ok && data.user) {
+        localStorage.setItem(AUTH_USER_KEY, JSON.stringify(data.user));
+        enterDashboard(data.user);
+        return;
+      }
+      if (data.d1Bound !== false) {
+        localStorage.removeItem(AUTH_TOKEN_KEY);
+        localStorage.removeItem(AUTH_USER_KEY);
+        showAuthPortal();
+        return;
+      }
+    } catch (e) {
+      // fallback to cached user on offline
+    }
+  }
+
+  enterDashboard(cachedUser);
 }
 
 document.addEventListener('DOMContentLoaded', () => {
   initEventListeners();
-  loadAllSpreadsheetData(false);
+  initAuthPortal();
+  restoreSessionOrShowAuth();
 });

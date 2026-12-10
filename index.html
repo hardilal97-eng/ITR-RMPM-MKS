@@ -4,11 +4,11 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>Kebutuhan RMPM &amp; Perhitungan ITR | Produksi Makassar</title>
+  <title>Agrinesia Makassar | Dashboard Kebutuhan RMPM &amp; ITR</title>
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link
-    href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500;600&family=Plus+Jakarta+Sans:wght@400;500;600;700&display=swap"
+    href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500;600&family=Plus+Jakarta+Sans:wght@400;500;600;700;800&display=swap"
     rel="stylesheet">
   <link rel="stylesheet" href="styles.css" />
 </head>
@@ -16,303 +16,576 @@
 <body>
   <a href="#main-content" class="skip-link">Langsung ke konten utama</a>
 
-  <header class="topbar">
-    <div class="container topbar-inner">
-      <div class="brand">
-        <span class="brand-mark" aria-hidden="true">MKS</span>
-        <div class="brand-copy">
-          <h1 class="brand-title">Kebutuhan RMPM &amp; ITR: Produksi Makassar</h1>
+  <!-- Portal Autentikasi Agrinesia (Login & Registrasi) -->
+  <section id="authPortal" class="auth-portal" aria-label="Portal Masuk dan Registrasi Agrinesia">
+    <div class="auth-shell">
+      <div class="auth-brand-pane">
+        <div class="auth-logo-wrap">
+          <img src="assets/logo-agrinesia.jpg" alt="Logo Agrinesia caring and sharing" width="220" height="68"
+            fetchpriority="high" class="auth-logo" />
+        </div>
+        <div class="auth-brand-body">
+          <span class="auth-kicker">Produksi Makassar</span>
+          <h1 class="auth-heading">Portal Kebutuhan RMPM &amp; Perhitungan ITR</h1>
+          <p class="auth-desc">
+            Pantau kebutuhan bahan baku harian berdasarkan SPK produksi, cek kesiapan stok lantai produksi vs gudang,
+            dan kelola resep BOM secara terpusat di Cloudflare D1.
+          </p>
+          <ul class="auth-points">
+            <li>Sinkronisasi jadwal SPK dan stok opname dari Google Sheets</li>
+            <li>Input jadwal SPK harian dan manajemen BOM tersimpan di Cloudflare D1</li>
+            <li>Perhitungan otomatis kelipatan Bulky dan cetak Form ITR</li>
+          </ul>
+        </div>
+        <div class="auth-brand-footer">
+          <span>PT Agrinesia Raya | Unit Produksi Makassar</span>
         </div>
       </div>
 
-      <nav class="topbar-actions" aria-label="Aksi utama">
-        <div id="syncStatus" class="sync-status syncing" role="status" aria-live="polite">
-          <span class="status-dot" aria-hidden="true"></span>
-          <span id="syncText">Menghubungkan ke Google Sheets...</span>
+      <div class="auth-form-pane">
+        <div class="auth-tabs" role="tablist" aria-label="Pilih mode autentikasi">
+          <button type="button" role="tab" id="tabLogin" class="auth-tab active" aria-selected="true"
+            aria-controls="formLogin">Masuk</button>
+          <button type="button" role="tab" id="tabRegister" class="auth-tab" aria-selected="false"
+            aria-controls="formRegister">Registrasi Akun</button>
         </div>
-        <button type="button" id="btnOpenBomDb" class="btn btn-secondary" title="Kelola Database BOM di Cloudflare D1">
-          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"
+
+        <div id="authFeedback" class="auth-feedback hidden" role="alert" aria-live="polite"></div>
+
+        <!-- Form Login -->
+        <form id="formLogin" class="auth-form" novalidate>
+          <div class="auth-form-head">
+            <h2>Selamat Datang Kembali</h2>
+            <p>Masuk menggunakan email dan kata sandi akun operasional Anda.</p>
+          </div>
+
+          <div class="field-group">
+            <label for="loginEmail">Email Kerja</label>
+            <input type="email" id="loginEmail" class="form-control" placeholder="nama@agrinesia.co.id"
+              autocomplete="email" required />
+          </div>
+
+          <div class="field-group">
+            <label for="loginPassword">Kata Sandi</label>
+            <input type="password" id="loginPassword" class="form-control" placeholder="Masukkan kata sandi"
+              autocomplete="current-password" required />
+          </div>
+
+          <button type="submit" id="btnSubmitLogin" class="btn btn-brand btn-block">Masuk ke Dashboard</button>
+
+          <p class="auth-switch-hint">
+            Belum memiliki akun?
+            <button type="button" id="linkToRegister" class="text-link-btn">Daftar sekarang</button>
+          </p>
+        </form>
+
+        <!-- Form Registrasi -->
+        <form id="formRegister" class="auth-form hidden" novalidate>
+          <div class="auth-form-head">
+            <h2>Buat Akun Operasional</h2>
+            <p>Daftarkan akun baru untuk mengakses dashboard RMPM dan input SPK Makassar.</p>
+          </div>
+
+          <div class="field-group">
+            <label for="regName">Nama Lengkap</label>
+            <input type="text" id="regName" class="form-control" placeholder="Contoh: Budi Santoso"
+              autocomplete="name" required />
+          </div>
+
+          <div class="field-group">
+            <label for="regEmail">Email Kerja</label>
+            <input type="email" id="regEmail" class="form-control" placeholder="nama@agrinesia.co.id"
+              autocomplete="email" required />
+          </div>
+
+          <div class="field-group">
+            <label for="regDepartment">Bagian / Divisi</label>
+            <select id="regDepartment" class="form-control">
+              <option value="Produksi">Produksi (PRD)</option>
+              <option value="Gudang (WRH)">Gudang (WRH)</option>
+              <option value="PPIC">PPIC</option>
+              <option value="Admin Operasional">Admin Operasional</option>
+            </select>
+          </div>
+
+          <div class="field-group">
+            <label for="regPassword">Kata Sandi (minimal 6 karakter)</label>
+            <input type="password" id="regPassword" class="form-control" placeholder="Minimal 6 karakter"
+              autocomplete="new-password" minlength="6" required />
+          </div>
+
+          <button type="submit" id="btnSubmitRegister" class="btn btn-brand btn-block">Daftar &amp; Masuk</button>
+
+          <p class="auth-switch-hint">
+            Sudah punya akun?
+            <button type="button" id="linkToLogin" class="text-link-btn">Masuk di sini</button>
+          </p>
+        </form>
+      </div>
+    </div>
+  </section>
+
+  <!-- Dashboard Utama Agrinesia (Tampil setelah Login) -->
+  <div id="appShell" class="app-shell hidden">
+    <!-- Sidebar Navigasi Vertikal -->
+    <aside class="sidebar" aria-label="Navigasi utama">
+      <div class="sidebar-top">
+        <a href="#secOverview" class="sidebar-brand" title="Agrinesia Produksi Makassar">
+          <img src="assets/logo-agrinesia.jpg" alt="Agrinesia" width="140" height="43" class="sidebar-logo-full" />
+        </a>
+      </div>
+
+      <nav class="sidebar-nav">
+        <a href="#secOverview" class="side-nav-item active" data-nav="overview">
+          <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"
+            stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <rect x="3" y="3" width="7" height="9" rx="1"></rect>
+            <rect x="14" y="3" width="7" height="5" rx="1"></rect>
+            <rect x="14" y="12" width="7" height="9" rx="1"></rect>
+            <rect x="3" y="16" width="7" height="5" rx="1"></rect>
+          </svg>
+          <span>Overview</span>
+        </a>
+
+        <a href="#secParams" class="side-nav-item" data-nav="params">
+          <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"
+            stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <rect x="3" y="4" width="18" height="18" rx="2" ry="2"></rect>
+            <line x1="16" y1="2" x2="16" y2="6"></line>
+            <line x1="8" y1="2" x2="8" y2="6"></line>
+            <line x1="3" y1="10" x2="21" y2="10"></line>
+          </svg>
+          <span>Parameter</span>
+        </a>
+
+        <a href="#secSpk" class="side-nav-item" data-nav="spk">
+          <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"
+            stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <path d="M11 4H4a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2v-7"></path>
+            <path d="M18.5 2.5a2.121 2.121 0 0 1 3 3L12 15l-4 1 1-4 9.5-9.5z"></path>
+          </svg>
+          <span>Input SPK</span>
+        </a>
+
+        <a href="#secTable" class="side-nav-item" data-nav="table">
+          <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"
+            stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <path d="M9 11l3 3L22 4"></path>
+            <path d="M21 12v7a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h11"></path>
+          </svg>
+          <span>Tabel ITR</span>
+        </a>
+
+        <button type="button" id="btnOpenBomDb" class="side-nav-item" title="Kelola Database BOM di Cloudflare D1">
+          <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"
             stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
             <ellipse cx="12" cy="5" rx="9" ry="3"></ellipse>
             <path d="M21 12c0 1.66-4 3-9 3s-9-1.34-9-3"></path>
             <path d="M3 5v14c0 1.66 4 3 9 3s9-1.34 9-3V5"></path>
           </svg>
-          <span id="bomDbBtnLabel">Database BOM (D1)</span>
+          <span id="bomDbBtnLabel">BOM (D1)</span>
         </button>
-        <button type="button" id="btnRefresh" class="btn btn-secondary"
+
+        <button type="button" id="btnRefresh" class="side-nav-item"
           title="Muat ulang data terbaru dari Google Sheets dan Cloudflare D1">
-          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"
+          <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"
             stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
             <polyline points="23 4 23 10 17 10"></polyline>
             <polyline points="1 20 1 14 7 14"></polyline>
             <path d="M3.51 9a9 9 0 0 1 14.85-3.36L23 10M1 14l4.64 4.36A9 9 0 0 0 20.49 15"></path>
           </svg>
-          <span>Sinkronkan</span>
+          <span>Sinkron</span>
         </button>
+
         <a href="https://docs.google.com/spreadsheets/d/1zNqfqYFt4DTstU2AnHJFrkgtBH7Ee1mOqw79pHvUxfQ/edit?gid=959296916#gid=959296916"
-          target="_blank" rel="noopener noreferrer" class="btn btn-outline">
-          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"
+          target="_blank" rel="noopener noreferrer" class="side-nav-item" title="Buka Google Spreadsheet asli">
+          <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"
             stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
             <path d="M18 13v6a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h6"></path>
             <polyline points="15 3 21 3 21 9"></polyline>
             <line x1="10" y1="14" x2="21" y2="3"></line>
           </svg>
-          <span>Buka Spreadsheet</span>
+          <span>Sheet Asli</span>
         </a>
       </nav>
-    </div>
-  </header>
 
-  <main id="main-content" class="container main-content">
-    <section class="control-panel card" aria-labelledby="paramHeading">
-      <div class="control-panel-header">
-        <div>
-          <h2 id="paramHeading" class="section-title">Parameter Perhitungan</h2>
-          <p class="section-subtitle">Pilih Tanggal SPK dan Tanggal Stock Opname (SO) untuk memperbarui Total Kebutuhan,
-            Selisih, dan Perlu ITR.</p>
-        </div>
-        <div class="formula-pill">
-          <span>Rumus ITR:</span>
-          <code>IF(Selisih &lt; 0, CEILING(-Selisih, Bulky), 0)</code>
-        </div>
+      <div class="sidebar-bottom">
+        <button type="button" id="btnLogout" class="side-nav-item side-nav-logout" title="Keluar dari akun">
+          <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"
+            stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4"></path>
+            <polyline points="16 17 21 12 16 7"></polyline>
+            <line x1="21" y1="12" x2="9" y2="12"></line>
+          </svg>
+          <span>Keluar</span>
+        </button>
       </div>
+    </aside>
 
-      <div class="control-grid">
-        <div class="control-group">
-          <label for="selectSpkSheet">Sheet Periode SPK</label>
-          <select id="selectSpkSheet" class="form-control">
-            <option value="SPK PRODUKSI">SPK PRODUKSI (Utama / Nov 2026)</option>
-            <option value="SPK PRODUKSI OKT">SPK PRODUKSI OKT</option>
-            <option value="SPK PRODUKSI SEP">SPK PRODUKSI SEP</option>
-            <option value="SPK PRODUKSI AGS">SPK PRODUKSI AGS</option>
-            <option value="SPK PRODUKSI maret">SPK PRODUKSI MARET</option>
-            <option value="SPK PRODUKSI FEB">SPK PRODUKSI FEB</option>
-            <option value="SPK PRODUKSI jan 26">SPK PRODUKSI JAN 26</option>
-            <option value="SPK PRODUKSI DES 2025">SPK PRODUKSI DES 2025</option>
-          </select>
-          <span class="control-hint">Sumber jadwal target produksi harian</span>
-        </div>
-
-        <div class="control-group highlight-control">
-          <label for="inputSpkCustomDate">Pilih atau Input Tanggal SPK Produksi</label>
-          <div class="spk-date-pair">
-            <input type="date" id="inputSpkCustomDate" class="form-control" value="2026-11-09"
-              title="Pilih tanggal SPK untuk melihat atau menginput jadwal baru" />
-            <label for="selectSpkDate" class="sr-only">Daftar tanggal SPK tersimpan</label>
-            <select id="selectSpkDate" class="form-control" title="Daftar tanggal dari Database D1 dan Google Sheet">
-              <option value="">Memuat tanggal...</option>
-            </select>
+    <!-- Konten Utama -->
+    <div class="app-workspace">
+      <header class="workspace-header">
+        <div class="header-left">
+          <img src="assets/logo-agrinesia.jpg" alt="Agrinesia" width="118" height="36" class="mobile-header-logo" />
+          <div>
+            <h1 id="userGreeting" class="greeting-title">Halo, Tim Produksi!</h1>
+            <p class="greeting-subtitle">Unit Produksi Makassar: Monitoring Kebutuhan RMPM &amp; Perhitungan ITR</p>
           </div>
-          <span class="control-hint" id="spkDateHint">Pilih tanggal bebas atau dari daftar untuk input SPK</span>
         </div>
 
-        <div class="control-group">
-          <label for="inputPrdDate">Tanggal SO Stock PRD</label>
-          <input type="date" id="inputPrdDate" class="form-control" value="2026-11-08" />
-          <span class="control-hint" id="prdStockHint">Sumber: Sheet Stock_Produksi</span>
-        </div>
-
-        <div class="control-group">
-          <label for="inputWrhDate">Tanggal SO Stock WRH</label>
-          <input type="date" id="inputWrhDate" class="form-control" value="2026-11-08" />
-          <span class="control-hint" id="wrhStockHint">Sumber: Sheet Stok_Gudang</span>
-        </div>
-      </div>
-    </section>
-
-    <section class="kpi-grid" aria-label="Ringkasan status stok dan SPK">
-      <button type="button" class="kpi-card card kpi-interactive kpi-danger" id="kpiCardNeedItr">
-        <span class="kpi-top">
-          <span class="kpi-label">Item Perlu ITR (Kurang Stok)</span>
-          <span class="kpi-tag tag-danger">Prioritas</span>
-        </span>
-        <span class="kpi-value" id="kpiNeedItrCount">-</span>
-        <span class="kpi-meta" id="kpiNeedItrSub">Menunggu data...</span>
-      </button>
-
-      <button type="button" class="kpi-card card kpi-interactive kpi-success" id="kpiCardSafe">
-        <span class="kpi-top">
-          <span class="kpi-label">Stok Produksi Aman</span>
-          <span class="kpi-tag tag-safe">Aman</span>
-        </span>
-        <span class="kpi-value" id="kpiSafeCount">-</span>
-        <span class="kpi-meta" id="kpiSafeSub">Stok PRD mencukupi kebutuhan</span>
-      </button>
-
-      <button type="button" class="kpi-card card kpi-interactive kpi-warning" id="kpiCardWrhAlert">
-        <span class="kpi-top">
-          <span class="kpi-label">Peringatan Stok Gudang (WRH)</span>
-          <span class="kpi-tag tag-warning">Cek WRH</span>
-        </span>
-        <span class="kpi-value" id="kpiWrhAlertCount">-</span>
-        <span class="kpi-meta" id="kpiWrhAlertSub">Item dengan Perlu ITR &gt; Stok Gudang</span>
-      </button>
-
-      <div class="kpi-card card kpi-static" id="kpiCardSpkTotal">
-        <div class="kpi-top">
-          <span class="kpi-label">Target Produksi SPK</span>
-          <span class="kpi-tag tag-neutral">SPK Aktif</span>
-        </div>
-        <div class="kpi-value" id="kpiSpkTotalBoxes">-</div>
-        <div class="kpi-meta" id="kpiSpkActiveVariants">Total Box pada Tanggal SPK</div>
-      </div>
-    </section>
-
-    <section class="spk-panel card" aria-labelledby="spkPanelHeading">
-      <div class="spk-panel-header">
-        <div>
-          <h2 id="spkPanelHeading" class="spk-title">
-            <span>Input &amp; Rincian Target SPK Produksi Harian</span>
-            <span class="badge badge-blue" id="spkPanelDateBadge">-</span>
-            <span class="badge badge-source" id="spkSourceBadge">Google Sheet</span>
-          </h2>
-          <p class="spk-subtitle">Isi jumlah target <strong>Box</strong> per varian kue lalu klik <strong>Simpan SPK
-              ke Database (D1)</strong> untuk menyimpan jadwal produksi tanggal terpilih.</p>
-        </div>
-        <div class="spk-actions">
-          <button type="button" id="btnClearSpkZero" class="btn btn-sm btn-outline"
-            title="Nolkan semua angka varian untuk mulai input baru">Set 0 (Kosongkan)</button>
-          <button type="button" id="btnResetSpkSim" class="btn btn-sm btn-ghost hidden"
-            title="Kembalikan ke data awal">Batal / Reset</button>
-          <button type="button" id="btnSaveSpkD1" class="btn btn-sm btn-primary"
-            title="Simpan jadwal SPK tanggal ini ke Database Cloudflare D1">
-            <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"
-              aria-hidden="true">
-              <path d="M19 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h11l5 5v11a2 2 0 0 1-2 2z"></path>
-              <polyline points="17 21 17 13 7 13 7 21"></polyline>
-              <polyline points="7 3 7 8 15 8"></polyline>
-            </svg>
-            <span id="btnSaveSpkLabel">Simpan SPK ke Database (D1)</span>
-          </button>
-          <button type="button" id="btnToggleSpk" class="btn btn-sm btn-outline"
-            aria-expanded="true" aria-controls="spkVariantsGrid">Sembunyikan</button>
-        </div>
-      </div>
-      <div id="spkVariantsGrid" class="spk-variants-grid">
-      </div>
-    </section>
-
-    <section class="table-section card" aria-label="Tabel kebutuhan bahan baku dan perhitungan ITR">
-      <div class="table-toolbar">
-        <div class="filter-tabs" role="tablist" aria-label="Filter status stok bahan baku">
-          <button type="button" role="tab" aria-selected="true" class="filter-tab active" data-filter="all">
-            Semua Item <span class="tab-count" id="countAll">0</span>
-          </button>
-          <button type="button" role="tab" aria-selected="false" class="filter-tab tab-danger" data-filter="need_itr">
-            Perlu ITR <span class="tab-count" id="countNeedItr">0</span>
-          </button>
-          <button type="button" role="tab" aria-selected="false" class="filter-tab tab-success" data-filter="safe">
-            Stok Aman <span class="tab-count" id="countSafe">0</span>
-          </button>
-          <button type="button" role="tab" aria-selected="false" class="filter-tab tab-warning" data-filter="wrh_short">
-            Gudang Kurang <span class="tab-count" id="countWrhShort">0</span>
-          </button>
-        </div>
-
-        <div class="toolbar-controls">
-          <div class="search-box">
-            <label for="searchInput" class="sr-only">Cari Kode SAP atau Nama Bahan Baku</label>
+        <div class="header-right">
+          <div class="header-search">
+            <label for="topSearchInput" class="sr-only">Cari cepat bahan baku atau kode SAP</label>
             <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"
               aria-hidden="true">
               <circle cx="11" cy="11" r="8"></circle>
               <line x1="21" y1="21" x2="16.65" y2="16.65"></line>
             </svg>
-            <input type="search" id="searchInput" placeholder="Cari Kode SAP atau Bahan Baku..." />
+            <input type="search" id="topSearchInput" placeholder="Cari Kode SAP atau Bahan Baku..." />
           </div>
 
-          <label for="categoryFilter" class="sr-only">Filter kategori SAP</label>
-          <select id="categoryFilter" class="form-control form-control-sm">
-            <option value="ALL">Semua Kategori SAP</option>
-            <option value="RM">RM: Raw Material</option>
-            <option value="PM">PM: Packaging Material</option>
-            <option value="PP">PP: Premix / Preparation</option>
-            <option value="LV">LV: Lapis / Olahan</option>
-            <option value="OTHER">Lainnya (AP, GL, PREY, LRCM)</option>
-          </select>
+          <div id="syncStatus" class="sync-pill syncing" role="status" aria-live="polite">
+            <span class="status-dot" aria-hidden="true"></span>
+            <span id="syncText">Menghubungkan...</span>
+          </div>
 
-          <button type="button" id="btnExportCsv" class="btn btn-sm btn-outline" title="Unduh tabel saat ini ke CSV">
-            <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"
-              aria-hidden="true">
-              <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"></path>
-              <polyline points="7 10 12 15 17 10"></polyline>
-              <line x1="12" y1="15" x2="12" y2="3"></line>
-            </svg>
-            <span>Export CSV</span>
-          </button>
+          <button type="button" id="btnHeaderPrint" class="btn btn-cta">Cetak Form ITR</button>
 
-          <button type="button" id="btnPrintItr" class="btn btn-sm btn-primary" title="Cetak Daftar Permintaan ITR">
-            <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"
-              aria-hidden="true">
-              <polyline points="6 9 6 2 18 2 18 9"></polyline>
-              <path d="M6 18H4a2 2 0 0 1-2-2v-5a2 2 0 0 1 2-2h16a2 2 0 0 1 2 2v5a2 2 0 0 1-2 2h-2"></path>
-              <rect x="6" y="14" width="12" height="8"></rect>
-            </svg>
-            <span>Cetak Form ITR</span>
-          </button>
+          <div class="user-chip" title="Akun aktif">
+            <span id="userAvatarInitials" class="user-avatar" aria-hidden="true">AG</span>
+            <div class="user-chip-info">
+              <span id="userDisplayName" class="user-chip-name">Pengguna</span>
+              <span id="userDisplayDept" class="user-chip-dept">Produksi</span>
+            </div>
+          </div>
         </div>
-      </div>
+      </header>
 
-      <div class="print-only-header">
-        <h2>FORM PERMINTAAN TRANSFER BAHAN BAKU (ITR): PRODUKSI MAKASSAR</h2>
-        <p id="printMetaInfo"></p>
-      </div>
+      <main id="main-content" class="workspace-main">
+        <!-- Overview Section: KPI Ring Cards + Analytics Row -->
+        <section id="secOverview" class="overview-section" aria-labelledby="overviewHeading">
+          <div class="section-row-head">
+            <h2 id="overviewHeading" class="block-heading">Overview Operasional</h2>
+            <span class="active-date-chip" id="overviewDateChip">Tanggal SPK: -</span>
+          </div>
 
-      <div class="table-responsive">
-        <table class="data-table" id="rmpmTable">
-          <thead>
-            <tr>
-              <th class="col-no" scope="col">#</th>
-              <th class="col-sap sortable" scope="col" data-sort="kodeSap" aria-sort="none">
-                <button type="button" class="sort-btn">Kode SAP</button>
-              </th>
-              <th class="col-name sortable" scope="col" data-sort="bahanBaku" aria-sort="none">
-                <button type="button" class="sort-btn">Bahan Baku</button>
-              </th>
-              <th class="col-uom" scope="col">Satuan</th>
-              <th class="col-num sortable" scope="col" data-sort="totalKebutuhan" aria-sort="none">
-                <button type="button" class="sort-btn sort-btn-right">Total Kebutuhan</button>
-              </th>
-              <th class="col-num sortable" scope="col" data-sort="stokProduksi" aria-sort="none">
-                <button type="button" class="sort-btn sort-btn-right">Stok Produksi</button>
-              </th>
-              <th class="col-num sortable" scope="col" data-sort="stokGudang" aria-sort="none">
-                <button type="button" class="sort-btn sort-btn-right">Stok Gudang</button>
-              </th>
-              <th class="col-num sortable" scope="col" data-sort="selisih" aria-sort="none">
-                <button type="button" class="sort-btn sort-btn-right">Selisih (PRD - Keb)</button>
-              </th>
-              <th class="col-num sortable" scope="col" data-sort="bulky" aria-sort="none">
-                <button type="button" class="sort-btn sort-btn-right">Bulky</button>
-              </th>
-              <th class="col-num col-itr sortable" scope="col" data-sort="perluItr" aria-sort="none">
-                <button type="button" class="sort-btn sort-btn-right">Perlu ITR</button>
-              </th>
-              <th class="col-actual" scope="col">Aktual</th>
-              <th class="col-status" scope="col">Status</th>
-            </tr>
-          </thead>
-          <tbody id="rmpmTableBody">
-            <tr>
-              <td colspan="12" class="empty-state">Memuat data kebutuhan RMPM dari Google Sheets dan Cloudflare D1...</td>
-            </tr>
-          </tbody>
-        </table>
-      </div>
-    </section>
-  </main>
+          <div class="kpi-strip">
+            <button type="button" class="kpi-ring-card kpi-interactive" id="kpiCardNeedItr">
+              <div class="kpi-ring-wrap">
+                <svg class="kpi-ring-svg" viewBox="0 0 56 56" width="56" height="56" aria-hidden="true">
+                  <circle class="ring-track" cx="28" cy="28" r="22"></circle>
+                  <circle id="ringNeedItr" class="ring-fill ring-danger" cx="28" cy="28" r="22"
+                    stroke-dasharray="138.23" stroke-dashoffset="138.23"></circle>
+                </svg>
+                <span class="ring-pct" id="pctNeedItr">0%</span>
+              </div>
+              <div class="kpi-ring-info">
+                <span class="kpi-ring-val" id="kpiNeedItrCount">-</span>
+                <span class="kpi-ring-label">Perlu ITR</span>
+                <span class="kpi-ring-sub" id="kpiNeedItrSub">Menunggu data...</span>
+              </div>
+            </button>
 
-  <footer class="site-footer">
-    <div class="container footer-inner">
-      <span>Operasional Produksi Makassar: Perhitungan Kebutuhan RMPM &amp; ITR</span>
-      <span>Sumber data: Google Sheets &amp; Cloudflare D1</span>
+            <button type="button" class="kpi-ring-card kpi-interactive" id="kpiCardSafe">
+              <div class="kpi-ring-wrap">
+                <svg class="kpi-ring-svg" viewBox="0 0 56 56" width="56" height="56" aria-hidden="true">
+                  <circle class="ring-track" cx="28" cy="28" r="22"></circle>
+                  <circle id="ringSafe" class="ring-fill ring-brand" cx="28" cy="28" r="22"
+                    stroke-dasharray="138.23" stroke-dashoffset="138.23"></circle>
+                </svg>
+                <span class="ring-pct" id="pctSafe">0%</span>
+              </div>
+              <div class="kpi-ring-info">
+                <span class="kpi-ring-val" id="kpiSafeCount">-</span>
+                <span class="kpi-ring-label">Stok Aman</span>
+                <span class="kpi-ring-sub" id="kpiSafeSub">Cukup di produksi</span>
+              </div>
+            </button>
+
+            <button type="button" class="kpi-ring-card kpi-interactive" id="kpiCardWrhAlert">
+              <div class="kpi-ring-wrap">
+                <svg class="kpi-ring-svg" viewBox="0 0 56 56" width="56" height="56" aria-hidden="true">
+                  <circle class="ring-track" cx="28" cy="28" r="22"></circle>
+                  <circle id="ringWrhAlert" class="ring-fill ring-warning" cx="28" cy="28" r="22"
+                    stroke-dasharray="138.23" stroke-dashoffset="138.23"></circle>
+                </svg>
+                <span class="ring-pct" id="pctWrhAlert">0%</span>
+              </div>
+              <div class="kpi-ring-info">
+                <span class="kpi-ring-val" id="kpiWrhAlertCount">-</span>
+                <span class="kpi-ring-label">Gudang Kurang</span>
+                <span class="kpi-ring-sub" id="kpiWrhAlertSub">ITR &gt; Stok WRH</span>
+              </div>
+            </button>
+
+            <div class="kpi-ring-card kpi-static" id="kpiCardSpkTotal">
+              <div class="kpi-ring-wrap">
+                <svg class="kpi-ring-svg" viewBox="0 0 56 56" width="56" height="56" aria-hidden="true">
+                  <circle class="ring-track" cx="28" cy="28" r="22"></circle>
+                  <circle id="ringSpkActive" class="ring-fill ring-slate" cx="28" cy="28" r="22"
+                    stroke-dasharray="138.23" stroke-dashoffset="138.23"></circle>
+                </svg>
+                <span class="ring-pct" id="pctSpkActive">0%</span>
+              </div>
+              <div class="kpi-ring-info">
+                <span class="kpi-ring-val" id="kpiSpkTotalBoxes">-</span>
+                <span class="kpi-ring-label">Target SPK (Box)</span>
+                <span class="kpi-ring-sub" id="kpiSpkActiveVariants">Varian aktif hari ini</span>
+              </div>
+            </div>
+          </div>
+
+          <!-- Baris Analitik Data Nyata (Komposisi + Gauge Kesiapan Stok) -->
+          <div class="analytics-grid">
+            <div class="card analytics-card">
+              <div class="analytics-head">
+                <div>
+                  <h3 class="card-heading">Distribusi Target SPK per Varian Kue</h3>
+                  <p class="card-sub">Proporsi box produksi pada tanggal SPK terpilih</p>
+                </div>
+                <button type="button" id="btnAnalyticsExport" class="btn-square" title="Unduh CSV laporan saat ini"
+                  aria-label="Unduh laporan CSV">
+                  <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"
+                    aria-hidden="true">
+                    <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"></path>
+                    <polyline points="7 10 12 15 17 10"></polyline>
+                    <line x1="12" y1="15" x2="12" y2="3"></line>
+                  </svg>
+                </button>
+              </div>
+              <div id="spkDistributionBars" class="progress-bars-list">
+                <div class="empty-inline">Memuat distribusi SPK...</div>
+              </div>
+            </div>
+
+            <div class="card analytics-card gauge-card">
+              <div class="analytics-head">
+                <div>
+                  <h3 class="card-heading">Kesiapan Stok Produksi</h3>
+                  <p class="card-sub">Persentase bahan baku yang sudah aman tanpa ITR</p>
+                </div>
+              </div>
+              <div class="gauge-wrap">
+                <svg class="gauge-svg" viewBox="0 0 220 125" width="220" height="125" aria-hidden="true">
+                  <path class="gauge-track" d="M 24 110 A 86 86 0 0 1 196 110"></path>
+                  <path id="readinessGaugeArc" class="gauge-fill" d="M 24 110 A 86 86 0 0 1 196 110"
+                    stroke-dasharray="270.18" stroke-dashoffset="270.18"></path>
+                </svg>
+                <div class="gauge-center">
+                  <span id="readinessPctValue" class="gauge-value">0%</span>
+                  <span id="readinessSubText" class="gauge-caption">0 dari 0 item aman</span>
+                </div>
+                <div class="gauge-scale" aria-hidden="true">
+                  <span>0%</span>
+                  <span>100%</span>
+                </div>
+              </div>
+            </div>
+          </div>
+        </section>
+
+        <!-- Parameter Perhitungan -->
+        <section id="secParams" class="control-panel card" aria-labelledby="paramHeading">
+          <div class="control-panel-header">
+            <div>
+              <h2 id="paramHeading" class="section-title">Parameter Tanggal SPK &amp; Stock Opname</h2>
+              <p class="section-subtitle">Pilih Tanggal SPK dan Tanggal SO untuk memperbarui Total Kebutuhan, Selisih,
+                dan Perlu ITR.</p>
+            </div>
+            <div class="formula-pill">
+              <span>Rumus ITR:</span>
+              <code>IF(Selisih &lt; 0, CEILING(-Selisih, Bulky), 0)</code>
+            </div>
+          </div>
+
+          <div class="control-grid">
+            <div class="control-group">
+              <label for="selectSpkSheet">Sheet Periode SPK</label>
+              <select id="selectSpkSheet" class="form-control">
+                <option value="SPK PRODUKSI">SPK PRODUKSI (Utama / Nov 2026)</option>
+                <option value="SPK PRODUKSI OKT">SPK PRODUKSI OKT</option>
+                <option value="SPK PRODUKSI SEP">SPK PRODUKSI SEP</option>
+                <option value="SPK PRODUKSI AGS">SPK PRODUKSI AGS</option>
+                <option value="SPK PRODUKSI maret">SPK PRODUKSI MARET</option>
+                <option value="SPK PRODUKSI FEB">SPK PRODUKSI FEB</option>
+                <option value="SPK PRODUKSI jan 26">SPK PRODUKSI JAN 26</option>
+                <option value="SPK PRODUKSI DES 2025">SPK PRODUKSI DES 2025</option>
+              </select>
+              <span class="control-hint">Sumber jadwal target produksi harian</span>
+            </div>
+
+            <div class="control-group highlight-control">
+              <label for="inputSpkCustomDate">Pilih atau Input Tanggal SPK Produksi</label>
+              <div class="spk-date-pair">
+                <input type="date" id="inputSpkCustomDate" class="form-control" value="2026-11-09"
+                  title="Pilih tanggal SPK untuk melihat atau menginput jadwal baru" />
+                <label for="selectSpkDate" class="sr-only">Daftar tanggal SPK tersimpan</label>
+                <select id="selectSpkDate" class="form-control" title="Daftar tanggal dari Database D1 dan Google Sheet">
+                  <option value="">Memuat tanggal...</option>
+                </select>
+              </div>
+              <span class="control-hint" id="spkDateHint">Pilih tanggal bebas atau dari daftar untuk input SPK</span>
+            </div>
+
+            <div class="control-group">
+              <label for="inputPrdDate">Tanggal SO Stock PRD</label>
+              <input type="date" id="inputPrdDate" class="form-control" value="2026-11-08" />
+              <span class="control-hint" id="prdStockHint">Sumber: Sheet Stock_Produksi</span>
+            </div>
+
+            <div class="control-group">
+              <label for="inputWrhDate">Tanggal SO Stock WRH</label>
+              <input type="date" id="inputWrhDate" class="form-control" value="2026-11-08" />
+              <span class="control-hint" id="wrhStockHint">Sumber: Sheet Stok_Gudang</span>
+            </div>
+          </div>
+        </section>
+
+        <!-- Input & Rincian Target SPK Harian -->
+        <section id="secSpk" class="spk-panel card" aria-labelledby="spkPanelHeading">
+          <div class="spk-panel-header">
+            <div>
+              <h2 id="spkPanelHeading" class="spk-title">
+                <span>Input &amp; Rincian Target SPK Produksi Harian</span>
+                <span class="badge badge-brand" id="spkPanelDateBadge">-</span>
+                <span class="badge badge-source" id="spkSourceBadge">Google Sheet</span>
+              </h2>
+              <p class="spk-subtitle">Isi jumlah target <strong>Box</strong> per varian kue lalu klik <strong>Simpan
+                  SPK ke Database (D1)</strong> untuk menyimpan jadwal produksi tanggal terpilih.</p>
+            </div>
+            <div class="spk-actions">
+              <button type="button" id="btnClearSpkZero" class="btn btn-sm btn-outline"
+                title="Nolkan semua angka varian untuk mulai input baru">Set 0 (Kosongkan)</button>
+              <button type="button" id="btnResetSpkSim" class="btn btn-sm btn-ghost hidden"
+                title="Kembalikan ke data awal">Batal / Reset</button>
+              <button type="button" id="btnSaveSpkD1" class="btn btn-sm btn-brand"
+                title="Simpan jadwal SPK tanggal ini ke Database Cloudflare D1">
+                <span id="btnSaveSpkLabel">Simpan SPK ke Database (D1)</span>
+              </button>
+              <button type="button" id="btnToggleSpk" class="btn btn-sm btn-outline" aria-expanded="true"
+                aria-controls="spkVariantsGrid">Sembunyikan</button>
+            </div>
+          </div>
+          <div id="spkVariantsGrid" class="spk-variants-grid"></div>
+        </section>
+
+        <!-- Tabel Utama Kebutuhan RMPM & Perhitungan ITR -->
+        <section id="secTable" class="table-section card" aria-label="Tabel kebutuhan bahan baku dan perhitungan ITR">
+          <div class="table-toolbar">
+            <div class="filter-tabs" role="tablist" aria-label="Filter status stok bahan baku">
+              <button type="button" role="tab" aria-selected="true" class="filter-tab active" data-filter="all">
+                Semua Item <span class="tab-count" id="countAll">0</span>
+              </button>
+              <button type="button" role="tab" aria-selected="false" class="filter-tab tab-danger"
+                data-filter="need_itr">
+                Perlu ITR <span class="tab-count" id="countNeedItr">0</span>
+              </button>
+              <button type="button" role="tab" aria-selected="false" class="filter-tab tab-success" data-filter="safe">
+                Stok Aman <span class="tab-count" id="countSafe">0</span>
+              </button>
+              <button type="button" role="tab" aria-selected="false" class="filter-tab tab-warning"
+                data-filter="wrh_short">
+                Gudang Kurang <span class="tab-count" id="countWrhShort">0</span>
+              </button>
+            </div>
+
+            <div class="toolbar-controls">
+              <div class="search-box">
+                <label for="searchInput" class="sr-only">Cari Kode SAP atau Nama Bahan Baku</label>
+                <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"
+                  aria-hidden="true">
+                  <circle cx="11" cy="11" r="8"></circle>
+                  <line x1="21" y1="21" x2="16.65" y2="16.65"></line>
+                </svg>
+                <input type="search" id="searchInput" placeholder="Cari Kode SAP atau Bahan Baku..." />
+              </div>
+
+              <label for="categoryFilter" class="sr-only">Filter kategori SAP</label>
+              <select id="categoryFilter" class="form-control form-control-sm">
+                <option value="ALL">Semua Kategori SAP</option>
+                <option value="RM">RM: Raw Material</option>
+                <option value="PM">PM: Packaging Material</option>
+                <option value="PP">PP: Premix / Preparation</option>
+                <option value="LV">LV: Lapis / Olahan</option>
+                <option value="OTHER">Lainnya (AP, GL, PREY, LRCM)</option>
+              </select>
+
+              <button type="button" id="btnExportCsv" class="btn btn-sm btn-outline"
+                title="Unduh tabel saat ini ke CSV">Export CSV</button>
+              <button type="button" id="btnPrintItr" class="btn btn-sm btn-cta"
+                title="Cetak Daftar Permintaan ITR">Cetak Form ITR</button>
+            </div>
+          </div>
+
+          <div class="print-only-header">
+            <img src="assets/logo-agrinesia.jpg" alt="Agrinesia" width="150" height="46" />
+            <div>
+              <h2>FORM PERMINTAAN TRANSFER BAHAN BAKU (ITR): PRODUKSI MAKASSAR</h2>
+              <p id="printMetaInfo"></p>
+            </div>
+          </div>
+
+          <div class="table-responsive">
+            <table class="data-table" id="rmpmTable">
+              <thead>
+                <tr>
+                  <th class="col-no" scope="col">#</th>
+                  <th class="col-sap sortable" scope="col" data-sort="kodeSap" aria-sort="none">
+                    <button type="button" class="sort-btn">Kode SAP</button>
+                  </th>
+                  <th class="col-name sortable" scope="col" data-sort="bahanBaku" aria-sort="none">
+                    <button type="button" class="sort-btn">Bahan Baku</button>
+                  </th>
+                  <th class="col-uom" scope="col">Satuan</th>
+                  <th class="col-num sortable" scope="col" data-sort="totalKebutuhan" aria-sort="none">
+                    <button type="button" class="sort-btn sort-btn-right">Total Kebutuhan</button>
+                  </th>
+                  <th class="col-num sortable" scope="col" data-sort="stokProduksi" aria-sort="none">
+                    <button type="button" class="sort-btn sort-btn-right">Stok Produksi</button>
+                  </th>
+                  <th class="col-num sortable" scope="col" data-sort="stokGudang" aria-sort="none">
+                    <button type="button" class="sort-btn sort-btn-right">Stok Gudang</button>
+                  </th>
+                  <th class="col-num sortable" scope="col" data-sort="selisih" aria-sort="none">
+                    <button type="button" class="sort-btn sort-btn-right">Selisih (PRD - Keb)</button>
+                  </th>
+                  <th class="col-num sortable" scope="col" data-sort="bulky" aria-sort="none">
+                    <button type="button" class="sort-btn sort-btn-right">Bulky</button>
+                  </th>
+                  <th class="col-num col-itr sortable" scope="col" data-sort="perluItr" aria-sort="none">
+                    <button type="button" class="sort-btn sort-btn-right">Perlu ITR</button>
+                  </th>
+                  <th class="col-actual" scope="col">Aktual</th>
+                  <th class="col-status" scope="col">Status</th>
+                </tr>
+              </thead>
+              <tbody id="rmpmTableBody">
+                <tr>
+                  <td colspan="12" class="empty-state">Memuat data kebutuhan RMPM dari Google Sheets dan Cloudflare D1...
+                  </td>
+                </tr>
+              </tbody>
+            </table>
+          </div>
+        </section>
+      </main>
+
+      <footer class="site-footer">
+        <div class="footer-inner">
+          <span>PT Agrinesia Raya | Unit Produksi Makassar: Kebutuhan RMPM &amp; ITR</span>
+          <span>Data: Google Sheets &amp; Cloudflare D1</span>
+        </div>
+      </footer>
     </div>
-  </footer>
+  </div>
 
-  <div id="bomModal" class="modal-backdrop hidden" role="dialog" aria-modal="true" aria-labelledby="modalMaterialTitle">
+  <!-- Modal Rincian BOM per Bahan Baku -->
+  <div id="bomModal" class="modal-backdrop hidden" role="dialog" aria-modal="true"
+    aria-labelledby="modalMaterialTitle">
     <div class="modal-card">
       <div class="modal-header">
         <div>
-          <span class="badge badge-blue" id="modalSapBadge">RM00001</span>
+          <span class="badge badge-brand" id="modalSapBadge">RM00001</span>
           <h3 id="modalMaterialTitle">Rincian Pemakaian BOM</h3>
         </div>
         <button type="button" id="btnCloseModal" class="btn-icon" aria-label="Tutup dialog rincian BOM">&times;</button>
@@ -342,14 +615,16 @@
     </div>
   </div>
 
+  <!-- Modal Database BOM (Cloudflare D1) -->
   <div id="bomDbModal" class="modal-backdrop hidden" role="dialog" aria-modal="true" aria-labelledby="bomDbModalTitle">
     <div class="modal-card modal-lg">
       <div class="modal-header">
         <div>
-          <span class="badge badge-blue" id="bomDbSourceBadge">Cloudflare D1 Database</span>
+          <span class="badge badge-brand" id="bomDbSourceBadge">Cloudflare D1 Database</span>
           <h3 id="bomDbModalTitle">Manajemen Resep BOM (Bill of Materials)</h3>
         </div>
-        <button type="button" id="btnCloseBomDbModal" class="btn-icon" aria-label="Tutup dialog database BOM">&times;</button>
+        <button type="button" id="btnCloseBomDbModal" class="btn-icon"
+          aria-label="Tutup dialog database BOM">&times;</button>
       </div>
       <div class="modal-body">
         <div class="bom-db-toolbar">
@@ -362,13 +637,7 @@
             <input type="search" id="bomDbSearch" class="form-control form-control-sm"
               placeholder="Cari bahan baku / kode..." />
           </div>
-          <button type="button" id="btnSyncBomFromSheet" class="btn btn-sm btn-primary">
-            <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"
-              aria-hidden="true">
-              <polyline points="23 4 23 10 17 10"></polyline>
-              <polyline points="1 20 1 14 7 14"></polyline>
-              <path d="M3.51 9a9 9 0 0 1 14.85-3.36L23 10M1 14l4.64 4.36A9 9 0 0 0 20.49 15"></path>
-            </svg>
+          <button type="button" id="btnSyncBomFromSheet" class="btn btn-sm btn-brand">
             <span>Tarik Ulang BOM dari Google Sheet ke D1</span>
           </button>
         </div>
@@ -376,18 +645,18 @@
         <form id="bomDbAddForm" class="bom-db-form">
           <div class="bom-field">
             <label for="newBomVariant">Varian Kue</label>
-            <input type="text" id="newBomVariant" class="form-control form-control-sm"
-              placeholder="Contoh: LAPIS KEJU" required />
+            <input type="text" id="newBomVariant" class="form-control form-control-sm" placeholder="Contoh: LAPIS KEJU"
+              required />
           </div>
           <div class="bom-field">
             <label for="newBomMaterial">Bahan Baku / Kode</label>
-            <input type="text" id="newBomMaterial" class="form-control form-control-sm"
-              placeholder="Contoh: RM00001" required />
+            <input type="text" id="newBomMaterial" class="form-control form-control-sm" placeholder="Contoh: RM00001"
+              required />
           </div>
           <div class="bom-field">
             <label for="newBomSatuan">Satuan</label>
-            <input type="text" id="newBomSatuan" class="form-control form-control-sm"
-              placeholder="KG / PCS" value="KG" required />
+            <input type="text" id="newBomSatuan" class="form-control form-control-sm" placeholder="KG / PCS" value="KG"
+              required />
           </div>
           <div class="bom-field">
             <label for="newBomQty">Qty / Box</label>

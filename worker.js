@@ -5,8 +5,77 @@ const MAIN_SPREADSHEET_ID = '1zNqfqYFt4DTstU2AnHJFrkgtBH7Ee1mOqw79pHvUxfQ';
 const CORS_HEADERS = {
   'Access-Control-Allow-Origin': '*',
   'Access-Control-Allow-Methods': 'GET, POST, PUT, DELETE, OPTIONS',
-  'Access-Control-Allow-Headers': 'Content-Type'
+  'Access-Control-Allow-Headers': 'Content-Type, Authorization'
 };
+
+function bytesToHex(bytes) {
+  return Array.from(bytes, (b) => b.toString(16).padStart(2, '0')).join('');
+}
+
+function hexToBytes(hex) {
+  const arr = new Uint8Array(hex.length / 2);
+  for (let i = 0; i < arr.length; i++) {
+    arr[i] = parseInt(hex.slice(i * 2, i * 2 + 2), 16);
+  }
+  return arr;
+}
+
+function generateToken() {
+  const bytes = new Uint8Array(32);
+  crypto.getRandomValues(bytes);
+  return bytesToHex(bytes);
+}
+
+async function hashPassword(password, saltHex) {
+  const salt = saltHex ? hexToBytes(saltHex) : crypto.getRandomValues(new Uint8Array(16));
+  const enc = new TextEncoder();
+  const key = await crypto.subtle.importKey('raw', enc.encode(password), 'PBKDF2', false, ['deriveBits']);
+  const bits = await crypto.subtle.deriveBits(
+    { name: 'PBKDF2', salt, iterations: 100000, hash: 'SHA-256' },
+    key,
+    256
+  );
+  return `${bytesToHex(salt)}:${bytesToHex(new Uint8Array(bits))}`;
+}
+
+async function verifyPassword(password, storedHash) {
+  const parts = String(storedHash || '').split(':');
+  if (parts.length !== 2) return false;
+  const computed = await hashPassword(password, parts[0]);
+  return computed === storedHash;
+}
+
+async function ensureAuthTables(db) {
+  await db
+    .prepare(
+      `CREATE TABLE IF NOT EXISTS users (
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        full_name TEXT NOT NULL,
+        email TEXT NOT NULL UNIQUE,
+        department TEXT NOT NULL DEFAULT 'Produksi',
+        password_hash TEXT NOT NULL,
+        created_at TEXT DEFAULT (datetime('now'))
+      )`
+    )
+    .run();
+
+  await db
+    .prepare(
+      `CREATE TABLE IF NOT EXISTS sessions (
+        token TEXT PRIMARY KEY,
+        user_id INTEGER NOT NULL,
+        created_at TEXT DEFAULT (datetime('now')),
+        expires_at TEXT NOT NULL
+      )`
+    )
+    .run();
+}
+
+function getBearerToken(request) {
+  const auth = request.headers.get('Authorization') || '';
+  if (!auth.startsWith('Bearer ')) return '';
+  return auth.slice(7).trim();
+}
 
 function jsonResponse(data, status = 200) {
   return new Response(JSON.stringify(data), {
@@ -113,6 +182,138 @@ export default {
 
     if (request.method === 'OPTIONS') {
       return new Response(null, { status: 204, headers: CORS_HEADERS });
+    }
+
+    // Auth endpoints backed by Cloudflare D1 (users + sessions)
+    if (url.pathname === '/api/auth/register' && request.method === 'POST') {
+      if (!env.DB) {
+        return jsonResponse({ ok: false, error: 'Database D1 belum terhubung.' }, 503);
+      }
+      try {
+        const body = await request.json();
+        const fullName = String(body.fullName || '').trim();
+        const email = String(body.email || '').trim().toLowerCase();
+        const department = String(body.department || 'Produksi').trim();
+        const password = String(body.password || '');
+
+        if (fullName.length < 2) {
+          return jsonResponse({ ok: false, error: 'Nama lengkap minimal 2 karakter.' }, 400);
+        }
+        if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) {
+          return jsonResponse({ ok: false, error: 'Format email tidak valid.' }, 400);
+        }
+        if (password.length < 6) {
+          return jsonResponse({ ok: false, error: 'Kata sandi minimal 6 karakter.' }, 400);
+        }
+
+        await ensureAuthTables(env.DB);
+        const existing = await env.DB.prepare('SELECT id FROM users WHERE email = ?1').bind(email).first();
+        if (existing) {
+          return jsonResponse({ ok: false, error: 'Email sudah terdaftar. Silakan masuk.' }, 409);
+        }
+
+        const passwordHash = await hashPassword(password);
+        const inserted = await env.DB.prepare(
+          'INSERT INTO users (full_name, email, department, password_hash) VALUES (?1, ?2, ?3, ?4)'
+        )
+          .bind(fullName, email, department, passwordHash)
+          .run();
+
+        const userId = inserted.meta?.last_row_id;
+        const token = generateToken();
+        const expiresAt = new Date(Date.now() + 7 * 86400 * 1000).toISOString();
+        await env.DB.prepare('INSERT INTO sessions (token, user_id, expires_at) VALUES (?1, ?2, ?3)')
+          .bind(token, userId, expiresAt)
+          .run();
+
+        return jsonResponse({
+          ok: true,
+          token,
+          user: { id: userId, fullName, email, department }
+        });
+      } catch (err) {
+        return jsonResponse({ ok: false, error: err.message }, 500);
+      }
+    }
+
+    if (url.pathname === '/api/auth/login' && request.method === 'POST') {
+      if (!env.DB) {
+        return jsonResponse({ ok: false, error: 'Database D1 belum terhubung.' }, 503);
+      }
+      try {
+        const body = await request.json();
+        const email = String(body.email || '').trim().toLowerCase();
+        const password = String(body.password || '');
+
+        if (!email || !password) {
+          return jsonResponse({ ok: false, error: 'Email dan kata sandi wajib diisi.' }, 400);
+        }
+
+        await ensureAuthTables(env.DB);
+        const user = await env.DB.prepare(
+          'SELECT id, full_name AS fullName, email, department, password_hash AS passwordHash FROM users WHERE email = ?1'
+        )
+          .bind(email)
+          .first();
+
+        if (!user || !(await verifyPassword(password, user.passwordHash))) {
+          return jsonResponse({ ok: false, error: 'Email atau kata sandi salah.' }, 401);
+        }
+
+        const token = generateToken();
+        const expiresAt = new Date(Date.now() + 7 * 86400 * 1000).toISOString();
+        await env.DB.prepare('INSERT INTO sessions (token, user_id, expires_at) VALUES (?1, ?2, ?3)')
+          .bind(token, user.id, expiresAt)
+          .run();
+
+        return jsonResponse({
+          ok: true,
+          token,
+          user: { id: user.id, fullName: user.fullName, email: user.email, department: user.department }
+        });
+      } catch (err) {
+        return jsonResponse({ ok: false, error: err.message }, 500);
+      }
+    }
+
+    if (url.pathname === '/api/auth/me' && request.method === 'GET') {
+      if (!env.DB) {
+        return jsonResponse({ ok: false, d1Bound: false }, 200);
+      }
+      try {
+        const token = getBearerToken(request);
+        if (!token) return jsonResponse({ ok: false, error: 'Sesi tidak ditemukan.' }, 401);
+        await ensureAuthTables(env.DB);
+        const row = await env.DB.prepare(
+          `SELECT u.id, u.full_name AS fullName, u.email, u.department, s.expires_at AS expiresAt
+           FROM sessions s
+           JOIN users u ON u.id = s.user_id
+           WHERE s.token = ?1`
+        )
+          .bind(token)
+          .first();
+
+        if (!row || new Date(row.expiresAt).getTime() < Date.now()) {
+          return jsonResponse({ ok: false, error: 'Sesi sudah berakhir.' }, 401);
+        }
+
+        return jsonResponse({
+          ok: true,
+          user: { id: row.id, fullName: row.fullName, email: row.email, department: row.department }
+        });
+      } catch (err) {
+        return jsonResponse({ ok: false, error: err.message }, 500);
+      }
+    }
+
+    if (url.pathname === '/api/auth/logout' && request.method === 'POST') {
+      if (env.DB) {
+        const token = getBearerToken(request);
+        if (token) {
+          await env.DB.prepare('DELETE FROM sessions WHERE token = ?1').bind(token).run();
+        }
+      }
+      return jsonResponse({ ok: true });
     }
 
     // 1. GET /api/bom -> Ambil data BOM dari Cloudflare D1 Database
