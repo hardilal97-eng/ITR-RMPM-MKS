@@ -861,21 +861,22 @@ function getCategoryFromSap(kodeSap) {
 
 function recalculateAndRender() {
   // Gabungkan Master RMPM + semua material yang ada di BOM (meski belum ada di Master/PRD/WHS)
-  const coveredSap = new Set();
+  const itemBySap = new Map();
   const coveredName = new Set();
   const combinedItems = state.masterItems.map((item) => {
-    coveredSap.add(item.kodeSap.toUpperCase());
-    coveredName.add(item.bahanBaku.toUpperCase());
-    return item;
+    const cloned = { ...item, bomAliases: [] };
+    itemBySap.set(cloned.kodeSap.toUpperCase(), cloned);
+    coveredName.add(cloned.bahanBaku.toUpperCase());
+    return cloned;
   });
 
   const extraAdded = new Set();
   let extraCounter = 1;
   state.bomList.forEach((b) => {
     const bomKey = String(b.bahanBaku || '').trim().toUpperCase();
-    if (!bomKey || coveredSap.has(bomKey) || coveredName.has(bomKey) || extraAdded.has(bomKey)) return;
+    if (!bomKey || itemBySap.has(bomKey) || coveredName.has(bomKey) || extraAdded.has(bomKey)) return;
 
-    // Coba cocokkan ke WHS atau PRD berdasarkan Kode SAP maupun Nama Bahan
+    // Cocokkan nama material BOM ke Kode Material (SAP) dari referensi WHS/PRD
     const wrhMatch = state.wrhMetaMap[bomKey] || state.wrhNameMap[bomKey] || null;
     const prdMatch = state.prdNameMap[bomKey] || (state.prdStockMap.hasOwnProperty(bomKey) ? { kodeSap: bomKey, nama: bomKey } : null);
     const resolvedSap =
@@ -884,32 +885,36 @@ function recalculateAndRender() {
       (/^[A-Z]{2,3}\d{3,}/.test(bomKey) ? bomKey : `BOM-${String(extraCounter++).padStart(3, '0')}`);
     const resolvedName = wrhMatch?.nama && wrhMatch.kodeSap === bomKey ? wrhMatch.nama : bomKey;
 
-    if (coveredSap.has(resolvedSap.toUpperCase())) {
+    const existingBySap = itemBySap.get(resolvedSap.toUpperCase());
+    if (existingBySap) {
+      // Kaitkan nama BOM ini ke item dengan Kode Material yang sama
+      if (!existingBySap.bomAliases.includes(bomKey)) existingBySap.bomAliases.push(bomKey);
       extraAdded.add(bomKey);
       return;
     }
 
     extraAdded.add(bomKey);
-    coveredSap.add(resolvedSap.toUpperCase());
-    coveredName.add(resolvedName.toUpperCase());
-    combinedItems.push({
+    const newItem = {
       kodeSap: resolvedSap,
       bahanBaku: resolvedName,
-      bomAlias: bomKey,
+      bomAliases: [bomKey],
       satuan: b.satuan || 'KG',
       bulky: 1,
       category: getCategoryFromSap(resolvedSap),
       fromBomOnly: true
-    });
+    };
+    itemBySap.set(resolvedSap.toUpperCase(), newItem);
+    coveredName.add(resolvedName.toUpperCase());
+    combinedItems.push(newItem);
   });
 
   state.computedRows = combinedItems.map((item, idx) => {
     const keySap = item.kodeSap.toUpperCase();
     const keyName = item.bahanBaku.toUpperCase();
-    const keyAlias = (item.bomAlias || '').toUpperCase();
+    const aliases = item.bomAliases || [];
 
     const matchingBom = state.bomList.filter(
-      (b) => b.bahanBaku === keyName || b.bahanBaku === keySap || (keyAlias && b.bahanBaku === keyAlias)
+      (b) => b.bahanBaku === keyName || b.bahanBaku === keySap || aliases.includes(b.bahanBaku)
     );
     let totalKebutuhan = 0;
     const bomBreakdown = [];
@@ -921,25 +926,11 @@ function recalculateAndRender() {
       bomBreakdown.push({ varianKue: b.varianKue, qtyPerBox: b.qtyPerBox, spkBoxes, subTotal });
     });
 
-    const prdByName = state.prdNameMap[keyName] || (keyAlias ? state.prdNameMap[keyAlias] : null);
-    const wrhByName = state.wrhNameMap[keyName] || (keyAlias ? state.wrhNameMap[keyAlias] : null);
-
-    const hasPrdItem = state.prdAvailable && (state.prdStockMap.hasOwnProperty(keySap) || Boolean(prdByName));
-    const hasWrhItem = state.wrhAvailable && (state.wrhStockMap.hasOwnProperty(keySap) || Boolean(wrhByName));
-    const stokProduksi = state.prdAvailable
-      ? state.prdStockMap.hasOwnProperty(keySap)
-        ? state.prdStockMap[keySap]
-        : prdByName
-          ? prdByName.qty
-          : 0
-      : 0;
-    const stokGudang = state.wrhAvailable
-      ? state.wrhStockMap.hasOwnProperty(keySap)
-        ? state.wrhStockMap[keySap]
-        : wrhByName
-          ? wrhByName.qty
-          : 0
-      : 0;
+    // Pengambilan stok PRD dan WHS murni berpatokan pada Kode Material (Kode SAP)
+    const hasPrdItem = state.prdAvailable && state.prdStockMap.hasOwnProperty(keySap);
+    const hasWrhItem = state.wrhAvailable && state.wrhStockMap.hasOwnProperty(keySap);
+    const stokProduksi = hasPrdItem ? state.prdStockMap[keySap] : 0;
+    const stokGudang = hasWrhItem ? state.wrhStockMap[keySap] : 0;
 
     const bulkyKey = getBulkyOverrideKey(keySap);
     const hasCustomBulky = state.finalOverrides.hasOwnProperty(bulkyKey) && Number(state.finalOverrides[bulkyKey]) > 0;
