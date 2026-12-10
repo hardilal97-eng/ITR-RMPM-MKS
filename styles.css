@@ -1,20 +1,24 @@
 :root {
-  --bg-page: #f5f7f9;
+  --bg-page: #f7f8f5;
   --bg-card: #ffffff;
-  --bg-subtle: #f8fafc;
-  --text-main: #1e293b;
+  --bg-subtle: #f4f6f4;
+  --text-main: #0f172a;
   --text-secondary: #334155;
   --text-muted: #475569;
-  --border-color: #e2e8f0;
+  --border-color: #e2e8e4;
   --border-strong: #94a3b8;
 
+  /* Palet Resmi PT Agrinesia Raya: Forest Emerald + Warm Gold */
+  --emerald-deep: #084c33;
+  --emerald-mid: #0b6342;
   --brand: #0a7a35;
   --brand-hover: #08632b;
   --brand-soft: #ecfdf3;
   --brand-border: #86efac;
 
-  --cta: #c2550a;
-  --cta-hover: #9a3412;
+  --gold: #d4943a;
+  --cta: #b45309;
+  --cta-hover: #92400e;
   --cta-soft: #fff7ed;
   --cta-border: #fdba74;
 
@@ -22,10 +26,10 @@
   --danger-soft: #fef2f2;
   --danger-border: #fca5a5;
 
-  --radius-sm: 8px;
-  --radius-md: 12px;
-  --shadow-card: 0 2px 10px rgba(15, 23, 42, 0.045);
-  --shadow-modal: 0 20px 44px -10px rgba(15, 23, 42, 0.25);
+  --radius-sm: 10px;
+  --radius-md: 16px;
+  --shadow-card: 0 8px 28px rgba(8, 76, 51, 0.06), 0 1px 3px rgba(15, 23, 42, 0.04);
+  --shadow-modal: 0 24px 48px -12px rgba(8, 76, 51, 0.28);
 }
 
 * {
@@ -127,9 +131,9 @@ select:disabled {
 }
 
 .auth-brand-pane {
-  background: linear-gradient(155deg, #f0fdf4 0%, #ffffff 60%, #fff7ed 100%);
-  border-right: 1px solid var(--border-color);
-  padding: 32px;
+  background: linear-gradient(155deg, var(--emerald-deep) 0%, var(--emerald-mid) 100%);
+  color: #ffffff;
+  padding: 36px 32px;
   display: flex;
   flex-direction: column;
   justify-content: space-between;
@@ -139,10 +143,10 @@ select:disabled {
 .auth-logo-wrap {
   display: inline-flex;
   background: #ffffff;
-  padding: 10px 14px;
-  border-radius: 10px;
-  border: 1px solid var(--border-color);
+  padding: 10px 16px;
+  border-radius: 12px;
   width: fit-content;
+  box-shadow: 0 4px 12px rgba(0, 0, 0, 0.14);
 }
 
 .auth-logo {
@@ -153,32 +157,33 @@ select:disabled {
 
 .auth-kicker {
   display: inline-block;
-  font-size: 12px;
+  font-size: 11.5px;
   font-weight: 700;
-  color: var(--brand);
-  background: var(--brand-soft);
-  border: 1px solid var(--brand-border);
-  padding: 3px 10px;
+  color: #fef3c7;
+  background: rgba(212, 148, 58, 0.22);
+  border: 1px solid rgba(254, 243, 199, 0.35);
+  padding: 3px 11px;
   border-radius: 999px;
-  margin-bottom: 10px;
+  margin-bottom: 12px;
 }
 
 .auth-heading {
   font-size: clamp(22px, 2.2vw, 26px);
   font-weight: 800;
   line-height: 1.25;
+  color: #ffffff;
 }
 
 .auth-desc {
-  margin-top: 8px;
+  margin-top: 10px;
   font-size: 13.5px;
-  color: var(--text-secondary);
+  color: #d1fae5;
 }
 
 .auth-brand-footer {
   font-size: 12px;
-  color: var(--text-muted);
-  border-top: 1px solid var(--border-color);
+  color: #a7f3d0;
+  border-top: 1px solid rgba(255, 255, 255, 0.16);
   padding-top: 12px;
 }
 
@@ -275,14 +280,17 @@ select:disabled {
   padding: 2px 4px;
 }
 
-/* Topbar */
+/* Agrinesia Deep Forest Emerald Hero Band (Reference Executive Style) */
+.hero-band {
+  background: linear-gradient(135deg, #063b27 0%, var(--emerald-deep) 55%, var(--emerald-mid) 100%);
+  color: #ffffff;
+  padding-bottom: 66px;
+}
+
 .topbar {
-  background: #ffffff;
-  border-bottom: 1px solid var(--border-color);
-  padding: 10px 0;
-  position: sticky;
-  top: 0;
-  z-index: 40;
+  background: transparent;
+  border-bottom: 1px solid rgba(255, 255, 255, 0.12);
+  padding: 12px 0;
 }
 
 .topbar-inner {
@@ -296,36 +304,81 @@ select:disabled {
 .topbar-brand {
   display: flex;
   align-items: center;
-  gap: 14px;
+}
+
+.topbar-logo-pill {
+  background: #ffffff;
+  padding: 5px 12px;
+  border-radius: 10px;
+  display: inline-flex;
+  align-items: center;
+  box-shadow: 0 2px 8px rgba(0, 0, 0, 0.14);
 }
 
 .topbar-logo {
   display: block;
-  width: 124px;
+  width: 108px;
   height: auto;
-  flex-shrink: 0;
 }
 
-.topbar-titles {
-  border-left: 1px solid var(--border-color);
-  padding-left: 14px;
-}
-
-.topbar-title {
-  font-size: 16px;
-  font-weight: 800;
-  line-height: 1.2;
-}
-
-.topbar-sub {
-  font-size: 12px;
-  color: var(--text-muted);
-}
-
-.topbar-actions {
+.topbar-nav {
   display: flex;
   align-items: center;
-  gap: 8px;
+  gap: 6px;
+  flex-wrap: wrap;
+}
+
+.nav-pill {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  padding: 7px 14px;
+  min-height: 36px;
+  border-radius: 999px;
+  border: 1px solid transparent;
+  background: transparent;
+  color: #d1fae5;
+  font-family: inherit;
+  font-size: 13px;
+  font-weight: 600;
+  transition: background-color 0.15s ease, color 0.15s ease;
+}
+
+.nav-pill:hover {
+  background: rgba(255, 255, 255, 0.12);
+  color: #ffffff;
+}
+
+.nav-pill-active {
+  background: rgba(255, 255, 255, 0.18);
+  border-color: rgba(255, 255, 255, 0.22);
+  color: #ffffff;
+}
+
+.nav-pill-admin {
+  background: rgba(212, 148, 58, 0.25);
+  border-color: rgba(254, 243, 199, 0.35);
+  color: #fef3c7;
+}
+
+.nav-pill-admin:hover {
+  background: rgba(212, 148, 58, 0.42);
+  color: #ffffff;
+}
+
+.nav-pill-logout {
+  color: #fecaca;
+}
+
+.nav-pill-logout:hover {
+  background: rgba(185, 28, 28, 0.35);
+  color: #ffffff;
+}
+
+.topbar-right {
+  display: flex;
+  align-items: center;
+  gap: 10px;
   flex-wrap: wrap;
 }
 
@@ -333,13 +386,13 @@ select:disabled {
   display: inline-flex;
   align-items: center;
   gap: 7px;
-  padding: 6px 11px;
-  border-radius: var(--radius-sm);
-  background: var(--bg-subtle);
-  border: 1px solid var(--border-color);
+  padding: 6px 12px;
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.1);
+  border: 1px solid rgba(255, 255, 255, 0.16);
   font-size: 12px;
   font-weight: 600;
-  color: var(--text-secondary);
+  color: #ecfdf5;
 }
 
 .status-dot {
@@ -349,28 +402,28 @@ select:disabled {
   background: #94a3b8;
 }
 
-.sync-pill.syncing .status-dot { background: #d97706; }
-.sync-pill.online .status-dot { background: var(--brand); }
-.sync-pill.error .status-dot { background: var(--danger); }
+.sync-pill.syncing .status-dot { background: #fbbf24; }
+.sync-pill.online .status-dot { background: #4ade80; }
+.sync-pill.error .status-dot { background: #f87171; }
 
 .user-chip {
   display: inline-flex;
   align-items: center;
   gap: 8px;
-  padding: 4px 10px 4px 5px;
-  background: var(--bg-subtle);
-  border: 1px solid var(--border-color);
-  border-radius: 9px;
+  padding: 4px 12px 4px 5px;
+  background: rgba(255, 255, 255, 0.12);
+  border: 1px solid rgba(255, 255, 255, 0.18);
+  border-radius: 999px;
 }
 
 .user-avatar {
   width: 30px;
   height: 30px;
-  border-radius: 7px;
-  background: var(--brand);
+  border-radius: 50%;
+  background: var(--gold);
   color: #ffffff;
   font-size: 11.5px;
-  font-weight: 700;
+  font-weight: 800;
   display: inline-flex;
   align-items: center;
   justify-content: center;
@@ -382,8 +435,79 @@ select:disabled {
   line-height: 1.15;
 }
 
-.user-chip-name { font-size: 12px; font-weight: 700; }
-.user-chip-dept { font-size: 10.5px; color: var(--text-muted); }
+.user-chip-name { font-size: 12px; font-weight: 700; color: #ffffff; }
+.user-chip-dept { font-size: 10.5px; color: #d1fae5; }
+
+.hero-greeting-row {
+  padding-top: 18px;
+  display: flex;
+  align-items: flex-end;
+  justify-content: space-between;
+  gap: 16px;
+  flex-wrap: wrap;
+}
+
+.hero-kicker {
+  display: block;
+  font-size: 12.5px;
+  font-weight: 500;
+  color: #a7f3d0;
+}
+
+.hero-title {
+  font-size: clamp(20px, 2.3vw, 26px);
+  font-weight: 800;
+  color: #ffffff;
+  letter-spacing: -0.02em;
+  line-height: 1.2;
+}
+
+.hero-sub {
+  font-size: 12.5px;
+  color: #d1fae5;
+  margin-top: 2px;
+}
+
+.hero-greeting-actions {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  flex-wrap: wrap;
+}
+
+.btn-white-pill {
+  background: #ffffff;
+  color: var(--emerald-deep);
+  border-radius: 999px;
+  padding: 9px 18px;
+  min-height: 40px;
+  font-weight: 700;
+  box-shadow: 0 4px 12px rgba(0, 0, 0, 0.14);
+}
+
+.btn-white-pill:hover:not(:disabled) {
+  background: #ecfdf5;
+}
+
+.btn-gold-pill {
+  background: var(--cta);
+  color: #ffffff;
+  border-radius: 999px;
+  padding: 9px 18px;
+  min-height: 40px;
+  font-weight: 700;
+  border: 1px solid rgba(255, 255, 255, 0.22);
+}
+
+.btn-gold-pill:hover:not(:disabled) {
+  background: var(--cta-hover);
+}
+
+.overlap-card {
+  margin-top: -50px;
+  position: relative;
+  z-index: 20;
+}
 
 /* Main Flow */
 .main-flow {
@@ -1261,6 +1385,7 @@ select:disabled {
 
   .skip-link,
   .auth-portal,
+  .hero-band,
   .topbar,
   .compact-control,
   .step-head,

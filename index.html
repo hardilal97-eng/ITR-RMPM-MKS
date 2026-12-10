@@ -107,56 +107,68 @@
     </div>
   </section>
 
-  <!-- Aplikasi Utama Simple 3-Step Flow -->
+  <!-- Aplikasi Utama: Agrinesia Emerald Executive Shell -->
   <div id="appShell" class="app-shell hidden">
-    <header class="topbar">
-      <div class="container topbar-inner">
-        <div class="topbar-brand">
-          <img src="assets/logo-agrinesia.jpg" alt="Agrinesia" width="124" height="38" class="topbar-logo" />
-          <div class="topbar-titles">
-            <h1 id="headerAppTitle" class="topbar-title">Kebutuhan RMPM &amp; Final ITR</h1>
-            <p id="headerPortalSubtitle" class="topbar-sub">Unit Produksi Makassar</p>
-          </div>
-        </div>
-
-        <nav class="topbar-actions" aria-label="Menu utama">
-          <div id="syncStatus" class="sync-pill syncing" role="status" aria-live="polite">
-            <span class="status-dot" aria-hidden="true"></span>
-            <span id="syncText">Menghubungkan...</span>
-          </div>
-
-          <button type="button" id="btnOpenHistory" class="btn btn-sm btn-outline" data-menu-key="history">
-            <span class="menu-label">History</span>
-          </button>
-
-          <button type="button" id="btnOpenBomDb" class="btn btn-sm btn-outline" data-menu-key="bom_db">
-            <span class="menu-label">Kelola BOM</span>
-          </button>
-
-          <button type="button" id="btnRefreshAll" class="btn btn-sm btn-outline" data-menu-key="sync">
-            <span class="menu-label">Refresh</span>
-          </button>
-
-          <button type="button" id="btnOpenMasterAdmin" class="btn btn-sm btn-cta hidden">
-            <span>Master Admin</span>
-          </button>
-
-          <div class="user-chip">
-            <span id="userAvatarInitials" class="user-avatar" aria-hidden="true">AG</span>
-            <div class="user-chip-info">
-              <span id="userDisplayName" class="user-chip-name">Pengguna</span>
-              <span id="userDisplayDept" class="user-chip-dept">Produksi</span>
+    <div class="hero-band">
+      <header class="topbar">
+        <div class="container topbar-inner">
+          <div class="topbar-brand">
+            <div class="topbar-logo-pill">
+              <img src="assets/logo-agrinesia.jpg" alt="Agrinesia" width="112" height="34" class="topbar-logo" />
             </div>
           </div>
 
-          <button type="button" id="btnLogout" class="btn btn-sm btn-ghost">Keluar</button>
-        </nav>
+          <nav class="topbar-nav" aria-label="Menu utama">
+            <span class="nav-pill nav-pill-active">ITR RMPM</span>
+            <button type="button" id="btnOpenHistory" class="nav-pill" data-menu-key="history">
+              <span class="menu-label">History</span>
+            </button>
+            <button type="button" id="btnOpenBomDb" class="nav-pill" data-menu-key="bom_db">
+              <span class="menu-label">Kelola BOM</span>
+            </button>
+            <button type="button" id="btnRefreshAll" class="nav-pill" data-menu-key="sync">
+              <span class="menu-label">Refresh</span>
+            </button>
+            <button type="button" id="btnOpenMasterAdmin" class="nav-pill nav-pill-admin hidden">
+              <span>Master Admin</span>
+            </button>
+          </nav>
+
+          <div class="topbar-right">
+            <div id="syncStatus" class="sync-pill syncing" role="status" aria-live="polite">
+              <span class="status-dot" aria-hidden="true"></span>
+              <span id="syncText">Menghubungkan...</span>
+            </div>
+
+            <div class="user-chip">
+              <span id="userAvatarInitials" class="user-avatar" aria-hidden="true">AG</span>
+              <div class="user-chip-info">
+                <span id="userDisplayName" class="user-chip-name">Pengguna</span>
+                <span id="userDisplayDept" class="user-chip-dept">Produksi</span>
+              </div>
+            </div>
+
+            <button type="button" id="btnLogout" class="nav-pill nav-pill-logout" title="Keluar dari akun">Keluar</button>
+          </div>
+        </div>
+      </header>
+
+      <div class="container hero-greeting-row">
+        <div class="hero-greeting-copy">
+          <span id="greetingTimeLabel" class="hero-kicker">Selamat Pagi,</span>
+          <h1 id="headerAppTitle" class="hero-title">Kebutuhan RMPM &amp; Final ITR</h1>
+          <p id="headerPortalSubtitle" class="hero-sub">PT Agrinesia Raya | Unit Produksi Makassar</p>
+        </div>
+        <div class="hero-greeting-actions">
+          <button type="button" id="btnSaveItrHistory" class="btn btn-gold-pill">Simpan Permintaan ITR</button>
+          <button type="button" id="btnPrintItr" class="btn btn-white-pill">Cetak Form ITR</button>
+        </div>
       </div>
-    </header>
+    </div>
 
     <main id="main-content" class="container main-flow">
-      <!-- BAR KONTROL MINIMALIS: SPK, BOM, STOCK PRD & WHS -->
-      <section class="compact-control card" aria-label="Kontrol SPK, BOM, dan Stock">
+      <!-- BAR KONTROL MINIMALIS OVERLAPPING: SPK, BOM, STOCK PRD & WHS -->
+      <section class="compact-control card overlap-card" aria-label="Kontrol SPK, BOM, dan Stock">
         <div class="compact-top-row">
           <div class="compact-field">
             <label for="inputSpkDate">Tanggal SPK</label>
@@ -202,9 +214,7 @@
           <h2 id="step3Title" class="step-title">List RMPM &amp; Final ITR</h2>
           <div class="step-controls">
             <button type="button" id="btnResetFinalAdjust" class="btn btn-sm btn-ghost">Reset Adjust</button>
-            <button type="button" id="btnSaveItrHistory" class="btn btn-sm btn-brand">Simpan Permintaan ITR</button>
             <button type="button" id="btnExportCsv" class="btn btn-sm btn-outline">Export CSV</button>
-            <button type="button" id="btnPrintItr" class="btn btn-sm btn-cta">Cetak Form ITR</button>
           </div>
         </div>
 

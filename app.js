@@ -1606,6 +1606,11 @@ function enterDashboard(user) {
   state.currentUser = user;
   const parts = String(user.fullName || 'AG').trim().split(/\s+/);
   const initials = parts.length > 1 ? (parts[0][0] + parts[parts.length - 1][0]).toUpperCase() : parts[0].slice(0, 2).toUpperCase();
+  const hour = new Date().getHours();
+  const greetWord = hour < 11 ? 'Selamat Pagi' : hour < 15 ? 'Selamat Siang' : hour < 18 ? 'Selamat Sore' : 'Selamat Malam';
+  const greetEl = document.getElementById('greetingTimeLabel');
+  if (greetEl) greetEl.textContent = `${greetWord}, ${user.fullName || 'Tim Produksi'}`;
+
   document.getElementById('userAvatarInitials').textContent = initials;
   document.getElementById('userDisplayName').textContent = user.fullName || 'Pengguna';
   document.getElementById('userDisplayDept').textContent =
