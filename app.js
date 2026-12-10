@@ -443,8 +443,6 @@ async function fetchPrdStockForDate(isoDate) {
     state.prdStockMap = {};
     state.prdAvailable = false;
     setSourceHint('prdStatusHint', `Gagal memuat Stock PRD`, 'missing');
-  }
-
   } finally {
     if (inputEl) inputEl.disabled = false;
     const tDone = new Date().toLocaleTimeString('id-ID', { hour: '2-digit', minute: '2-digit' });

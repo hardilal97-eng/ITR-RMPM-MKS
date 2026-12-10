@@ -26,23 +26,38 @@ function generateToken() {
   return bytesToHex(bytes);
 }
 
-async function hashPassword(password, saltHex) {
+async function hashPassword(password, saltHex, iterations = 10000) {
   const salt = saltHex ? hexToBytes(saltHex) : crypto.getRandomValues(new Uint8Array(16));
   const enc = new TextEncoder();
   const key = await crypto.subtle.importKey('raw', enc.encode(password), 'PBKDF2', false, ['deriveBits']);
   const bits = await crypto.subtle.deriveBits(
-    { name: 'PBKDF2', salt, iterations: 100000, hash: 'SHA-256' },
+    { name: 'PBKDF2', salt, iterations, hash: 'SHA-256' },
     key,
     256
   );
-  return `${bytesToHex(salt)}:${bytesToHex(new Uint8Array(bits))}`;
+  return `v2:${iterations}:${bytesToHex(salt)}:${bytesToHex(new Uint8Array(bits))}`;
 }
 
 async function verifyPassword(password, storedHash) {
-  const parts = String(storedHash || '').split(':');
-  if (parts.length !== 2) return false;
-  const computed = await hashPassword(password, parts[0]);
-  return computed === storedHash;
+  const s = String(storedHash || '');
+  const parts = s.split(':');
+  if (parts.length === 4 && parts[0] === 'v2') {
+    const iters = Number(parts[1]) || 10000;
+    const computed = await hashPassword(password, parts[2], iters);
+    return computed === s;
+  }
+  if (parts.length === 2) {
+    const salt = hexToBytes(parts[0]);
+    const enc = new TextEncoder();
+    const key = await crypto.subtle.importKey('raw', enc.encode(password), 'PBKDF2', false, ['deriveBits']);
+    const bits = await crypto.subtle.deriveBits(
+      { name: 'PBKDF2', salt, iterations: 100000, hash: 'SHA-256' },
+      key,
+      256
+    );
+    return `${parts[0]}:${bytesToHex(new Uint8Array(bits))}` === s;
+  }
+  return false;
 }
 
 const DEFAULT_APP_CONFIG = {
@@ -76,7 +91,9 @@ const DEFAULT_APP_CONFIG = {
   }
 };
 
+let authTablesReady = false;
 async function ensureAuthTables(db) {
+  if (authTablesReady) return;
   await db
     .prepare(
       `CREATE TABLE IF NOT EXISTS users (
@@ -142,6 +159,7 @@ async function ensureAuthTables(db) {
         .run();
     }
   }
+  authTablesReady = true;
 }
 
 async function getAppConfigFromDb(db) {
