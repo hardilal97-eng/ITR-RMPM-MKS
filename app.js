@@ -71,6 +71,9 @@ const state = {
   prdStockMap: {},
   prdBulkyMap: {},
   wrhStockMap: {},
+  spkAvailable: false,
+  prdAvailable: false,
+  wrhAvailable: false,
   finalOverrides: {},
   computedRows: [],
   activeFilter: 'all',
@@ -259,16 +262,65 @@ async function loadMasterRmpmList() {
   state.masterItems = items;
 }
 
+function extractTableHeaderText(table) {
+  const parts = [];
+  (table.cols || []).forEach((c) => {
+    if (c && c.label) parts.push(String(c.label));
+  });
+  (table.rows || []).slice(0, 5).forEach((row) => {
+    (row.c || []).forEach((cell) => {
+      if (!cell) return;
+      if (cell.f) parts.push(String(cell.f));
+      if (cell.v !== null && cell.v !== undefined) parts.push(String(cell.v));
+    });
+  });
+  return parts.join(' ').toLowerCase();
+}
+
+function headerMatchesIsoDate(headerText, isoDate) {
+  if (!isoDate || !/^\d{4}-\d{2}-\d{2}$/.test(isoDate)) return false;
+  const [yStr, mStr, dStr] = isoDate.split('-');
+  const y = parseInt(yStr, 10);
+  const m = parseInt(mStr, 10);
+  const d = parseInt(dStr, 10);
+  const monthFull = MONTHS_ID[m - 1].toLowerCase();
+  const monthShort = MONTHS_SHORT_ID[m - 1].toLowerCase();
+
+  const candidates = [
+    `${dStr}/${mStr}/${yStr}`,
+    `${d}/${m}/${yStr}`,
+    `${dStr}-${mStr}-${yStr}`,
+    `${yStr}-${mStr}-${dStr}`,
+    `${dStr} ${monthFull} ${yStr}`,
+    `${d} ${monthFull} ${yStr}`,
+    `${dStr} ${monthShort} ${yStr}`,
+    `${d} ${monthShort} ${yStr}`,
+    `date(${y},${m - 1},${d})`
+  ];
+  return candidates.some((c) => headerText.includes(c));
+}
+
+function setSourceHint(elId, text, status = 'neutral') {
+  const el = document.getElementById(elId);
+  if (!el) return;
+  el.textContent = text;
+  el.className = 'source-hint';
+  if (status === 'ok') el.classList.add('hint-ok');
+  if (status === 'missing') el.classList.add('hint-missing');
+}
+
 async function fetchSpkForDate(isoDate) {
   state.spkDate = isoDate;
   const orderDate = shiftIsoDate(isoDate, -1);
   state.spkOrderDate = orderDate;
+  state.spkAvailable = false;
 
   const statusEl = document.getElementById('spkSourceStatus');
   const tabPadded = formatIsoToTabName(orderDate, true);
   const tabUnpadded = formatIsoToTabName(orderDate, false);
   if (statusEl) {
     statusEl.textContent = `Memuat SPK ${formatIsoReadable(isoDate)}...`;
+    statusEl.style.color = '';
   }
 
   const baseQty = {};
@@ -280,6 +332,13 @@ async function fetchSpkForDate(isoDate) {
   for (const tabName of [tabPadded, tabUnpadded]) {
     if (!tabName) continue;
     try {
+      // Validasi header A1:H5 dulu agar tidak menerima tab fallback milik tanggal lain
+      const headerTable = await fetchSheetGviz(SPK_SHEET_ID, tabName, 'A1:H5', 8000);
+      const headerText = extractTableHeaderText(headerTable);
+      const isRightTab =
+        headerMatchesIsoDate(headerText, orderDate) || headerMatchesIsoDate(headerText, isoDate);
+      if (!isRightTab) continue;
+
       const table = await fetchSheetGviz(SPK_SHEET_ID, tabName, 'AY17:BB29', 9000);
       const rows = table.rows || [];
       let foundCount = 0;
@@ -293,15 +352,15 @@ async function fetchSpkForDate(isoDate) {
       });
       if (foundCount > 0) {
         loadedFromSheet = true;
+        state.spkAvailable = true;
         state.spkQuantities = baseQty;
         if (statusEl) {
           statusEl.textContent = `SPK ${formatIsoReadable(isoDate)} (Order ${formatIsoReadable(orderDate)})`;
+          statusEl.style.color = 'var(--brand)';
         }
         break;
       }
-    } catch (e) {
-      // Coba format tab lain
-    }
+    } catch (e) {}
   }
 
   if (!loadedFromSheet) {
@@ -309,11 +368,14 @@ async function fetchSpkForDate(isoDate) {
       const saved = JSON.parse(localStorage.getItem(LOCAL_SPK_D1_KEY) || '{}');
       if (saved[isoDate]) {
         Object.assign(baseQty, saved[isoDate]);
+        state.spkAvailable = true;
         if (statusEl) {
           statusEl.textContent = `SPK ${formatIsoReadable(isoDate)} (Tersimpan)`;
+          statusEl.style.color = 'var(--brand)';
         }
       } else if (statusEl) {
-        statusEl.textContent = `SPK ${formatIsoReadable(isoDate)} belum tersedia (Input manual)`;
+        statusEl.textContent = `Data SPK ${formatIsoReadable(isoDate)} belum tersedia (Silakan input manual)`;
+        statusEl.style.color = 'var(--danger)';
       }
     } catch (e) {}
     state.spkQuantities = baseQty;
@@ -325,19 +387,18 @@ async function fetchSpkForDate(isoDate) {
 
 async function fetchPrdStockForDate(isoDate) {
   state.prdDate = isoDate;
-  const hint = document.getElementById('prdStatusHint');
-  if (hint) hint.textContent = `Memuat...`;
+  state.prdAvailable = false;
+  setSourceHint('prdStatusHint', 'Memuat...', 'neutral');
 
   try {
     const table = await fetchSheetGviz(PRD_SO_SHEET_ID, 'INPUT_SO', '', 12000);
     const rows = table.rows || [];
     const stockMap = {};
     const bulkyMap = {};
-    let rowCount = 0;
 
     rows.forEach((row) => {
       const tsIso = parseTimestampCellToIso(row.c?.[1]);
-      const periodeStr = getCellStr(row, 2); // contoh: SO-2026-12-09
+      const periodeStr = getCellStr(row, 2);
       const periodeIso = periodeStr.replace(/^SO-/i, '');
       const rowIso = /^\d{4}-\d{2}-\d{2}$/.test(periodeIso) ? periodeIso : tsIso;
 
@@ -349,25 +410,27 @@ async function fetchPrdStockForDate(isoDate) {
       const kodeSap = getCellStr(row, 3).toUpperCase();
       if (!kodeSap || kodeSap === 'KODE SAP') return;
 
-      const qty = getCellNum(row, 15); // Kolom P: Total Qty SO
-      const bulky = getCellNum(row, 7); // Kolom H: Bulky
+      const qty = getCellNum(row, 15);
+      const bulky = getCellNum(row, 7);
 
       stockMap[kodeSap] = (stockMap[kodeSap] || 0) + qty;
       if (bulky > 0) bulkyMap[kodeSap] = bulky;
-      rowCount++;
     });
 
     state.prdStockMap = stockMap;
     state.prdBulkyMap = bulkyMap;
     const uniqueCount = Object.keys(stockMap).length;
-    if (hint) {
-      hint.textContent =
-        uniqueCount > 0
-          ? `${uniqueCount} item terbaca`
-          : `Data belum tersedia`;
+    if (uniqueCount > 0) {
+      state.prdAvailable = true;
+      setSourceHint('prdStatusHint', `${uniqueCount} item tersedia`, 'ok');
+    } else {
+      state.prdAvailable = false;
+      setSourceHint('prdStatusHint', `Data Stock PRD ${formatIsoReadable(isoDate)} belum ada`, 'missing');
     }
   } catch (err) {
-    if (hint) hint.textContent = `Gagal tarik Stock PRD: ${err.message}`;
+    state.prdStockMap = {};
+    state.prdAvailable = false;
+    setSourceHint('prdStatusHint', `Gagal memuat Stock PRD`, 'missing');
   }
 
   recalculateAndRender();
@@ -375,26 +438,30 @@ async function fetchPrdStockForDate(isoDate) {
 
 async function fetchWrhStockForDate(isoDate) {
   state.wrhDate = isoDate;
-  const hint = document.getElementById('wrhStatusHint');
+  state.wrhAvailable = false;
   const tabPadded = formatIsoToTabName(isoDate, true);
   const tabUnpadded = formatIsoToTabName(isoDate, false);
-  if (hint) hint.textContent = `Memuat...`;
+  setSourceHint('wrhStatusHint', 'Memuat...', 'neutral');
 
   let loaded = false;
   for (const tabName of [tabPadded, tabUnpadded]) {
     if (!tabName) continue;
     try {
       const table = await fetchSheetGviz(WHS_SO_SHEET_ID, tabName, '', 10000);
+      // Validasi tanggal pada header sheet WHS agar tidak menerima tab fallback milik tanggal lain
+      const headerText = extractTableHeaderText(table);
+      if (!headerMatchesIsoDate(headerText, isoDate)) {
+        continue;
+      }
+
       const rows = table.rows || [];
       const stockMap = {};
 
       rows.forEach((row) => {
-        // Bagian A: Bahan Baku Produksi (Col C = Item Number, Col G = Fisik)
         const kodeA = getCellStr(row, 2).toUpperCase();
         if (kodeA && kodeA !== 'ITEM NUMBER') {
           stockMap[kodeA] = getCellNum(row, 6);
         }
-        // Bagian B: Bahan Baku Store (Col M = Item Number, Col Q = Fisik) sebagai pelengkap
         const kodeB = getCellStr(row, 12).toUpperCase();
         if (kodeB && kodeB !== 'ITEM NUMBER' && !(kodeB in stockMap)) {
           stockMap[kodeB] = getCellNum(row, 16);
@@ -404,18 +471,18 @@ async function fetchWrhStockForDate(isoDate) {
       const count = Object.keys(stockMap).length;
       if (count > 0) {
         state.wrhStockMap = stockMap;
+        state.wrhAvailable = true;
         loaded = true;
-        if (hint) hint.textContent = `${count} item terbaca`;
+        setSourceHint('wrhStatusHint', `${count} item tersedia`, 'ok');
         break;
       }
-    } catch (e) {
-      // Coba format tab lain
-    }
+    } catch (e) {}
   }
 
   if (!loaded) {
     state.wrhStockMap = {};
-    if (hint) hint.textContent = `Data belum tersedia`;
+    state.wrhAvailable = false;
+    setSourceHint('wrhStatusHint', `Data Stock WHS ${formatIsoReadable(isoDate)} belum ada`, 'missing');
   }
 
   recalculateAndRender();
@@ -663,8 +730,10 @@ function recalculateAndRender() {
       bomBreakdown.push({ varianKue: b.varianKue, qtyPerBox: b.qtyPerBox, spkBoxes, subTotal });
     });
 
-    const stokProduksi = state.prdStockMap[keySap] || 0;
-    const stokGudang = state.wrhStockMap[keySap] || 0;
+    const hasPrdItem = state.prdAvailable && state.prdStockMap.hasOwnProperty(keySap);
+    const hasWrhItem = state.wrhAvailable && state.wrhStockMap.hasOwnProperty(keySap);
+    const stokProduksi = hasPrdItem ? state.prdStockMap[keySap] : 0;
+    const stokGudang = hasWrhItem ? state.wrhStockMap[keySap] : 0;
     const bulky = state.prdBulkyMap[keySap] || item.bulky || 1;
     const selisih = stokProduksi - totalKebutuhan;
     const perluItr = selisih < -1e-9 ? ceilingToMultiple(-selisih, bulky) : 0;
@@ -674,7 +743,7 @@ function recalculateAndRender() {
     const finalItr = hasCustomFinal ? Number(state.finalOverrides[overrideKey]) : perluItr;
 
     const needItr = finalItr > 0;
-    const wrhShort = needItr && stokGudang < finalItr;
+    const wrhShort = state.wrhAvailable && needItr && stokGudang < finalItr;
 
     return {
       index: idx + 1,
@@ -685,6 +754,8 @@ function recalculateAndRender() {
       totalKebutuhan,
       stokProduksi,
       stokGudang,
+      hasPrdItem,
+      hasWrhItem,
       selisih,
       bulky,
       perluItr,
@@ -762,6 +833,19 @@ function renderTable() {
     return;
   }
 
+  const banner = document.getElementById('stockMissingBanner');
+  if (banner) {
+    const missingParts = [];
+    if (!state.prdAvailable) missingParts.push(`Stock PRD (${formatIsoReadable(state.prdDate)})`);
+    if (!state.wrhAvailable) missingParts.push(`Stock WHS (${formatIsoReadable(state.wrhDate)})`);
+    if (missingParts.length > 0 && state.computedRows.length > 0) {
+      banner.textContent = `Perhatian: Data ${missingParts.join(' dan ')} belum tersedia. Pilih tanggal lain yang sudah memiliki data SO.`;
+      banner.classList.remove('hidden');
+    } else {
+      banner.classList.add('hidden');
+    }
+  }
+
   tbody.innerHTML = rows
     .map((r, i) => {
       const selClass = r.selisih < -1e-9 ? 'val-negative' : 'val-positive';
@@ -772,6 +856,12 @@ function renderTable() {
         : r.needItr
           ? `<span class="status-badge status-need-itr">Perlu ITR</span>`
           : `<span class="status-badge status-safe">Stok Aman</span>`;
+      const prdCellHtml = state.prdAvailable
+        ? formatNum(r.stokProduksi, 2)
+        : `<span class="missing-val">Belum ada</span>`;
+      const wrhCellHtml = state.wrhAvailable
+        ? formatNum(r.stokGudang, 2)
+        : `<span class="missing-val">Belum ada</span>`;
 
       return `
         <tr class="${r.needItr ? 'row-need-itr' : ''}">
@@ -785,8 +875,8 @@ function renderTable() {
           </td>
           <td><span class="uom-badge">${r.satuan}</span></td>
           <td class="col-num">${formatNum(r.totalKebutuhan, 3)}</td>
-          <td class="col-num">${formatNum(r.stokProduksi, 2)}</td>
-          <td class="col-num">${formatNum(r.stokGudang, 2)}</td>
+          <td class="col-num">${prdCellHtml}</td>
+          <td class="col-num">${wrhCellHtml}</td>
           <td class="col-num ${selClass}">${selPrefix}${formatNum(r.selisih, 2)}</td>
           <td class="col-num">${formatNum(r.bulky, 2)}</td>
           <td class="col-num">${saranHtml}</td>
