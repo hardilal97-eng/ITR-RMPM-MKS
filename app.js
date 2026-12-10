@@ -1,10 +1,12 @@
 /**
- * Dashboard Kebutuhan RMPM & Perhitungan ITR: Produksi Makassar
- * Terhubung dengan Google Sheets (JSONP) dan Cloudflare D1.
+ * Agrinesia Makassar: Sistem Kebutuhan RMPM & Final ITR (3-Step Flow)
+ * Sumber: SPK Sheet (AY17:BB29), Stock PRD (INPUT_SO), Stock WHS (Kolom Fisik), Multi-BOM & Auth (Cloudflare D1)
  */
 
-const MAIN_SPREADSHEET_ID = '1zNqfqYFt4DTstU2AnHJFrkgtBH7Ee1mOqw79pHvUxfQ';
-const PRD_STOCK_SPREADSHEET_ID = '1MSUhOmAV1uG4vunKHQ1CW_NYg_8RHBQJBeGuF44rY-Q';
+const MASTER_RMPM_SHEET_ID = '1zNqfqYFt4DTstU2AnHJFrkgtBH7Ee1mOqw79pHvUxfQ';
+const SPK_SHEET_ID = '1YwhCfhH76iYknJ9XhXLvptMZl7WCX5I15UHLLaue8Mo';
+const PRD_SO_SHEET_ID = '1V4km772RmQQ7OQBCauxm7trfB3CZzIoIEDDg9oZGbeY';
+const WHS_SO_SHEET_ID = '1_PPgpMZp1qrC0-FtmKtqVbmb2T8hhidosUCs05-WhXc';
 
 const MONTHS_ID = [
   'Januari', 'Februari', 'Maret', 'April', 'Mei', 'Juni',
@@ -16,35 +18,70 @@ const MONTHS_SHORT_ID = [
   'Jul', 'Ags', 'Sep', 'Okt', 'Nov', 'Des'
 ];
 
-// State aplikasi
-const state = {
-  masterItems: [],       // 70 baris RMPM dari KEBUTUHAN RMPM
-  bomList: [],           // Daftar resep dari sheet BOM
-  spkData: {             // Data dari sheet SPK PRODUKSI aktif
-    dates: [],           // [{ colIndex, isoDate, label, dayStr }]
-    variants: []         // [{ name, quantitiesByCol: { [colIndex]: number } }]
+const DEFAULT_VARIANTS = [
+  'LAPIS TRIPLE CHOCOLATE',
+  'LAPIS BROWNIES',
+  'LAPIS KEJU',
+  'KUE BALOK PISANG COKELAT',
+  'KUE BALOK PISANG KEJU',
+  'CHIFFON COKELAT',
+  'CHIFFON RAMPAH'
+];
+
+const AUTH_TOKEN_KEY = 'agrinesia_itr_auth_token';
+const AUTH_USER_KEY = 'agrinesia_itr_auth_user';
+const LOCAL_USERS_KEY = 'agrinesia_itr_local_users';
+const LOCAL_CONFIG_KEY = 'agrinesia_itr_app_config';
+const LOCAL_BOM_VERSIONS_KEY = 'agrinesia_itr_bom_versions';
+const LOCAL_BOM_ITEMS_KEY = 'agrinesia_itr_bom_items_by_ver';
+const LOCAL_FINALS_KEY = 'agrinesia_itr_final_adjusts';
+const LOCAL_SPK_D1_KEY = 'agrinesia_itr_spk_saved';
+
+const DEFAULT_CLIENT_CONFIG = {
+  portal: {
+    appTitle: 'Kebutuhan RMPM & Final ITR',
+    branchName: 'Unit Produksi Makassar',
+    allowSelfRegister: true
   },
-  selectedSpkSheet: 'SPK PRODUKSI',
-  selectedSpkColIndex: null,
-  selectedSpkIsoDate: '',
-  simulatedSpkOverrides: {}, // { [variantName]: number } jika user mengubah angka simulasi SPK
-  prdStockMap: {},       // { [kodeSap / bahanBaku]: number }
-  wrhStockMap: {},       // { [kodeSap / bahanBaku]: number }
-  actualOverrides: {},   // Disimpan di localStorage per tanggal
-  computedRows: [],      // Hasil kalkulasi lengkap
-  activeFilter: 'all',   // 'all' | 'need_itr' | 'safe' | 'wrh_short'
-  categoryFilter: 'ALL', // 'ALL' | 'RM' | 'PM' | 'PP' | 'LV' | 'OTHER'
-  searchQuery: '',
-  sortField: 'default',
-  sortAsc: true,
-  spkPanelVisible: true
+  menus: [
+    { key: 'bom_db', label: 'Kelola BOM', enabled: true },
+    { key: 'sync', label: 'Tarik Ulang Semua', enabled: true }
+  ],
+  rolePermissions: {
+    admin: { canEditSpk: true, canEditActual: true, canManageBom: true, canExportPrint: true },
+    staff: { canEditSpk: true, canEditActual: true, canManageBom: false, canExportPrint: true }
+  }
 };
 
-// Utilitas JSONP Google Visualization API (Bebas masalah CORS baik di file:// maupun http://)
+const state = {
+  currentUser: null,
+  appConfig: JSON.parse(JSON.stringify(DEFAULT_CLIENT_CONFIG)),
+  masterItems: [],
+  bomVersions: [{ id: 1, name: 'BOM 1 (Utama)', description: 'Resep standar' }],
+  activeBomVersionId: 1,
+  bomList: [],
+  d1Bound: false,
+  spkDate: '2026-12-09',
+  prdDate: '2026-12-09',
+  wrhDate: '2026-12-09',
+  spkQuantities: {},
+  prdStockMap: {},
+  prdBulkyMap: {},
+  wrhStockMap: {},
+  finalOverrides: {},
+  computedRows: [],
+  activeFilter: 'all',
+  categoryFilter: 'ALL',
+  searchQuery: '',
+  sortField: 'default',
+  sortAsc: true
+};
+
+// JSONP Google Visualization API (bebas CORS untuk seluruh sheet publik)
 let jsonpCounter = 0;
-function fetchSheetGviz(spreadsheetId, sheetName, timeoutMs = 12000) {
+function fetchSheetGviz(spreadsheetId, sheetName, range = '', timeoutMs = 12000) {
   return new Promise((resolve, reject) => {
-    const callbackName = `__gvizCallback_${Date.now()}_${++jsonpCounter}`;
+    const callbackName = `__gvizCb_${Date.now()}_${++jsonpCounter}`;
     const script = document.createElement('script');
     let timer = null;
 
@@ -57,7 +94,7 @@ function fetchSheetGviz(spreadsheetId, sheetName, timeoutMs = 12000) {
     window[callbackName] = function (response) {
       cleanup();
       if (!response || response.status === 'error') {
-        const msg = response?.errors?.[0]?.detailed_message || 'Gagal memuat sheet';
+        const msg = response?.errors?.[0]?.detailed_message || 'Sheet tidak ditemukan';
         reject(new Error(msg));
         return;
       }
@@ -66,83 +103,26 @@ function fetchSheetGviz(spreadsheetId, sheetName, timeoutMs = 12000) {
 
     timer = setTimeout(() => {
       cleanup();
-      reject(new Error(`Timeout saat memuat sheet "${sheetName}"`));
+      reject(new Error(`Timeout memuat "${sheetName}"`));
     }, timeoutMs);
 
     const tqx = `responseHandler:${callbackName}`;
-    const url = `https://docs.google.com/spreadsheets/d/${spreadsheetId}/gviz/tq?tqx=${encodeURIComponent(tqx)}&sheet=${encodeURIComponent(sheetName)}&_=${Date.now()}`;
+    let url = `https://docs.google.com/spreadsheets/d/${spreadsheetId}/gviz/tq?tqx=${encodeURIComponent(tqx)}&sheet=${encodeURIComponent(sheetName)}`;
+    if (range) url += `&range=${encodeURIComponent(range)}`;
+    url += `&_=${Date.now()}`;
+
     script.src = url;
     script.onerror = () => {
       cleanup();
-      reject(new Error(`Gagal mengakses Google Sheets untuk "${sheetName}"`));
+      reject(new Error(`Gagal mengakses Google Sheets "${sheetName}"`));
     };
     document.head.appendChild(script);
   });
 }
 
-// Konversi tanggal dari sel Google Sheets (serial Excel atau string Date(y,m,d) atau YYYY-MM-DD)
-function parseGvizDateCell(cell) {
-  if (!cell) return null;
-  const v = cell.v;
-  const f = (cell.f || '').trim();
-
-  // Jika format f sudah YYYY-MM-DD
-  if (/^\d{4}-\d{2}-\d{2}$/.test(f)) {
-    return f;
-  }
-
-  // Jika v berupa string "Date(2026,10,8)" (bulan 0-indexed)
-  if (typeof v === 'string' && v.startsWith('Date(')) {
-    const parts = v.slice(5, -1).split(',').map((n) => parseInt(n.trim(), 10));
-    if (parts.length >= 3) {
-      const y = parts[0];
-      const m = String(parts[1] + 1).padStart(2, '0');
-      const d = String(parts[2]).padStart(2, '0');
-      return `${y}-${m}-${d}`;
-    }
-  }
-
-  // Jika v berupa angka serial Excel/Sheets (misal 46335 -> 2026-11-09)
-  if (typeof v === 'number' && v > 40000 && v < 60000) {
-    const utcDays = Math.round(v - 25569);
-    const utcValue = utcDays * 86400 * 1000;
-    const dt = new Date(utcValue);
-    const y = dt.getUTCFullYear();
-    const m = String(dt.getUTCMonth() + 1).padStart(2, '0');
-    const d = String(dt.getUTCDate()).padStart(2, '0');
-    return `${y}-${m}-${d}`;
-  }
-
-  return null;
-}
-
-function formatIsoToReadable(isoDate) {
-  if (!isoDate || !/^\d{4}-\d{2}-\d{2}$/.test(isoDate)) return isoDate || '-';
-  const [y, m, d] = isoDate.split('-').map((n) => parseInt(n, 10));
-  return `${String(d).padStart(2, '0')} ${MONTHS_SHORT_ID[m - 1]} ${y}`;
-}
-
-function formatIsoToSheetTabName(isoDate, padDay = true) {
-  if (!isoDate || !/^\d{4}-\d{2}-\d{2}$/.test(isoDate)) return null;
-  const [y, m, d] = isoDate.split('-').map((n) => parseInt(n, 10));
-  const dayStr = padDay ? String(d).padStart(2, '0') : String(d);
-  return `${dayStr} ${MONTHS_ID[m - 1]} ${y}`;
-}
-
 function getCellVal(row, idx) {
   if (!row || !row.c || !row.c[idx]) return null;
   return row.c[idx].v;
-}
-
-function getCellNum(row, idx) {
-  const val = getCellVal(row, idx);
-  if (typeof val === 'number' && !isNaN(val)) return val;
-  if (typeof val === 'string') {
-    const cleaned = val.replace(/\./g, '').replace(',', '.').trim();
-    const num = parseFloat(cleaned);
-    return isNaN(num) ? 0 : num;
-  }
-  return 0;
 }
 
 function getCellStr(row, idx) {
@@ -151,6 +131,63 @@ function getCellStr(row, idx) {
   if (cell.v !== null && cell.v !== undefined) return String(cell.v).trim();
   if (cell.f) return String(cell.f).trim();
   return '';
+}
+
+function getCellNum(row, idx) {
+  const val = getCellVal(row, idx);
+  if (typeof val === 'number' && !isNaN(val)) return val;
+  if (typeof val === 'string') {
+    const s = val.trim();
+    if (!s) return 0;
+    // Handle both Indonesian "1.050,25" and standard "1050.25"
+    let normalized = s;
+    if (s.includes(',') && s.includes('.')) {
+      normalized = s.lastIndexOf(',') > s.lastIndexOf('.') ? s.replace(/\./g, '').replace(',', '.') : s.replace(/,/g, '');
+    } else if (s.includes(',')) {
+      normalized = s.replace(',', '.');
+    }
+    const n = parseFloat(normalized);
+    return isNaN(n) ? 0 : n;
+  }
+  return 0;
+}
+
+function formatIsoToTabName(isoDate, padDay = true) {
+  if (!isoDate || !/^\d{4}-\d{2}-\d{2}$/.test(isoDate)) return null;
+  const [y, m, d] = isoDate.split('-').map((n) => parseInt(n, 10));
+  const dayStr = padDay ? String(d).padStart(2, '0') : String(d);
+  return `${dayStr} ${MONTHS_ID[m - 1]} ${y}`;
+}
+
+function formatIsoReadable(isoDate) {
+  if (!isoDate || !/^\d{4}-\d{2}-\d{2}$/.test(isoDate)) return isoDate || '-';
+  const [y, m, d] = isoDate.split('-').map((n) => parseInt(n, 10));
+  return `${String(d).padStart(2, '0')} ${MONTHS_SHORT_ID[m - 1]} ${y}`;
+}
+
+function parseTimestampCellToIso(cell) {
+  if (!cell) return null;
+  const v = cell.v;
+  const f = String(cell.f || '').trim();
+
+  if (typeof v === 'string' && v.startsWith('Date(')) {
+    const parts = v.slice(5, -1).split(',').map((n) => parseInt(n.trim(), 10));
+    if (parts.length >= 3) {
+      return `${parts[0]}-${String(parts[1] + 1).padStart(2, '0')}-${String(parts[2]).padStart(2, '0')}`;
+    }
+  }
+  const str = f || (typeof v === 'string' ? v : '');
+  const isoMatch = str.match(/(\d{4})-(\d{2})-(\d{2})/);
+  if (isoMatch) return `${isoMatch[1]}-${isoMatch[2]}-${isoMatch[3]}`;
+
+  // Format US M/D/YYYY (contoh: 12/9/2026 12:19:14)
+  const usMatch = str.match(/^(\d{1,2})\/(\d{1,2})\/(\d{4})/);
+  if (usMatch) {
+    const m = String(parseInt(usMatch[1], 10)).padStart(2, '0');
+    const d = String(parseInt(usMatch[2], 10)).padStart(2, '0');
+    return `${usMatch[3]}-${m}-${d}`;
+  }
+  return null;
 }
 
 function getSapCategory(kodeSap) {
@@ -162,19 +199,15 @@ function getSapCategory(kodeSap) {
   return 'OTHER';
 }
 
-// Rumus CEILING sesuai Google Sheets: CEILING(nilai, kelipatan)
 function ceilingToMultiple(value, multiple) {
   if (value <= 0) return 0;
-  if (!multiple || multiple <= 0) return value;
-  // Hindari floating point precision glitch (misal 12.15 / 0.45)
+  if (!multiple || multiple <= 0) return Math.ceil(value);
   const ratio = value / multiple;
   const roundedRatio = Math.ceil(ratio - 1e-9);
-  const result = roundedRatio * multiple;
-  return Math.round(result * 10000) / 10000;
+  return Math.round(roundedRatio * multiple * 10000) / 10000;
 }
 
-// Format angka lokal Indonesia
-function formatNum(num, maxDecimals = 3) {
+function formatNum(num, maxDecimals = 2) {
   if (num === null || num === undefined || isNaN(num)) return '-';
   return new Intl.NumberFormat('id-ID', {
     minimumFractionDigits: 0,
@@ -182,324 +215,449 @@ function formatNum(num, maxDecimals = 3) {
   }).format(num);
 }
 
-// Simpan & muat input Aktual dari localStorage + Cloudflare D1 (/api/actuals)
-async function loadActualOverrides() {
-  try {
-    const raw = localStorage.getItem('itr_mks_actual_overrides');
-    if (raw) state.actualOverrides = JSON.parse(raw);
-  } catch (e) {
-    state.actualOverrides = {};
-  }
-
-  try {
-    if (window.location.protocol.startsWith('http')) {
-      const resp = await fetch('/api/actuals');
-      if (resp.ok) {
-        const data = await resp.json();
-        if (data.ok && data.actuals) {
-          state.actualOverrides = { ...state.actualOverrides, ...data.actuals };
-          renderTable();
-        }
-      }
-    }
-  } catch (e) {
-    // ignore
-  }
+function setSyncStatus(mode, text) {
+  const box = document.getElementById('syncStatus');
+  const txt = document.getElementById('syncText');
+  if (box) box.className = `sync-pill ${mode}`;
+  if (txt) txt.textContent = text;
 }
 
-async function saveActualOverride(dateKey, kodeSap, value) {
-  const key = `${dateKey}__${kodeSap}`;
-  if (value === '' || value === null) {
-    delete state.actualOverrides[key];
-  } else {
-    state.actualOverrides[key] = value;
-  }
-  try {
-    localStorage.setItem('itr_mks_actual_overrides', JSON.stringify(state.actualOverrides));
-  } catch (e) {
-    // ignore storage errors
-  }
-
-  try {
-    if (window.location.protocol.startsWith('http') && dateKey && kodeSap) {
-      await fetch('/api/actuals', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ spkDate: dateKey, kodeSap, actualVal: value })
-      });
-    }
-  } catch (e) {
-    // ignore
-  }
-}
-
-// Parsing tabel KEBUTUHAN RMPM
-function parseKebutuhanRmpmTable(table) {
+// =========================================================
+// 1. MASTER RMPM + SPK SHEET (AY17:BB29) + PRD + WHS
+// =========================================================
+async function loadMasterRmpmList() {
+  const table = await fetchSheetGviz(MASTER_RMPM_SHEET_ID, 'KEBUTUHAN RMPM');
   const rows = table.rows || [];
-  let defaultSpkDate = '2026-11-09';
-  let defaultPrdDate = '2026-11-08';
-  let defaultWrhDate = '2026-11-08';
-
-  if (rows[0]?.c?.[7]) {
-    defaultSpkDate = parseGvizDateCell(rows[0].c[7]) || defaultSpkDate;
-  }
-  if (rows[1]?.c?.[7]) {
-    defaultPrdDate = parseGvizDateCell(rows[1].c[7]) || defaultPrdDate;
-  }
-  if (rows[2]?.c?.[7]) {
-    defaultWrhDate = parseGvizDateCell(rows[2].c[7]) || defaultWrhDate;
-  }
-
   const items = [];
-  rows.forEach((row, idx) => {
-    const kodeSap = getCellStr(row, 0);
-    const bahanBaku = getCellStr(row, 1);
-    const satuan = getCellStr(row, 2);
-
-    if (!kodeSap || kodeSap === 'Kode SAP' || !bahanBaku) return;
-
-    items.push({
-      rowNumber: idx + 1,
-      kodeSap,
-      bahanBaku,
-      satuan,
-      category: getSapCategory(kodeSap),
-      sheetTotalKebutuhan: getCellNum(row, 3),
-      sheetStokProduksi: getCellNum(row, 4),
-      sheetStokGudang: getCellNum(row, 5),
-      sheetSelisih: getCellNum(row, 6),
-      bulky: getCellNum(row, 7),
-      sheetPerluItr: getCellNum(row, 8),
-      sheetAktual: getCellVal(row, 9) !== null ? getCellStr(row, 9) : ''
-    });
-  });
-
-  return { defaultSpkDate, defaultPrdDate, defaultWrhDate, items };
-}
-
-// Parsing tabel BOM
-function parseBomTable(table) {
-  const rows = table.rows || [];
-  const bomList = [];
-
-  rows.forEach((row) => {
-    const varianKue = getCellStr(row, 0);
-    const bahanBaku = getCellStr(row, 1);
-    const satuan = getCellStr(row, 2);
-    const qtyPerBox = getCellNum(row, 3);
-
-    if (!varianKue || varianKue === 'Varian Kue' || !bahanBaku) return;
-    bomList.push({
-      varianKue: varianKue.toUpperCase(),
-      bahanBaku: bahanBaku.toUpperCase(),
-      satuan,
-      qtyPerBox
-    });
-  });
-
-  return bomList;
-}
-
-// Parsing tabel Stock_Produksi dan Stok_Gudang (sesuai VLOOKUP: ambil baris pertama yang cocok)
-function parseStockTable(table) {
-  const rows = table.rows || [];
-  const map = {};
   rows.forEach((row) => {
     const kodeSap = getCellStr(row, 0).toUpperCase();
     const bahanBaku = getCellStr(row, 1).toUpperCase();
-    const qty = getCellNum(row, 3);
-    if (!kodeSap && !bahanBaku) return;
-    if (kodeSap === 'KODE SAP' || bahanBaku === 'BAHAN BAKU') return;
-    if (bahanBaku && !(bahanBaku in map)) map[bahanBaku] = qty;
-    if (kodeSap && !(kodeSap in map)) map[kodeSap] = qty;
+    const satuan = getCellStr(row, 2).toUpperCase();
+    const bulky = getCellNum(row, 7);
+    if (!kodeSap || kodeSap === 'KODE SAP' || !bahanBaku) return;
+    items.push({
+      kodeSap,
+      bahanBaku,
+      satuan: satuan || 'KG',
+      bulky: bulky > 0 ? bulky : 1,
+      category: getSapCategory(kodeSap)
+    });
   });
-  return map;
+  state.masterItems = items;
 }
 
-// Parsing tabel SPK PRODUKSI
-function parseSpkTable(table) {
-  const rows = table.rows || [];
-  if (rows.length === 0) return { dates: [], variants: [] };
+async function fetchSpkForDate(isoDate) {
+  state.spkDate = isoDate;
+  const statusEl = document.getElementById('spkSourceStatus');
+  const tabPadded = formatIsoToTabName(isoDate, true);
+  const tabUnpadded = formatIsoToTabName(isoDate, false);
+  if (statusEl) statusEl.textContent = `Menarik SPK tab "${tabPadded}" (AY17:BB29)...`;
 
-  const dateRow = rows[0];
-  const dates = [];
-  const maxCols = dateRow?.c?.length || 0;
+  // Cek apakah ada SPK tersimpan manual di D1 / localStorage dulu jika sheet tidak ditemukan
+  const baseQty = {};
+  DEFAULT_VARIANTS.forEach((v) => {
+    baseQty[v] = 0;
+  });
 
-  for (let col = 1; col < maxCols; col++) {
-    const cell = dateRow.c[col];
-    if (!cell || (cell.v === null && !cell.f)) continue;
-
-    const isoDate = parseGvizDateCell(cell);
-    const dayStr = (cell.f || String(cell.v || '')).trim();
-    if (!isoDate && !/^\d{1,2}$/.test(dayStr)) continue;
-
-    dates.push({
-      colIndex: col,
-      isoDate: isoDate || `COL_${col}`,
-      dayStr: dayStr.padStart(2, '0'),
-      label: isoDate
-        ? `${formatIsoToReadable(isoDate)} (Tgl ${dayStr.padStart(2, '0')})`
-        : `Tanggal ${dayStr.padStart(2, '0')}`
-    });
-  }
-
-  const variants = [];
-  for (let r = 1; r < rows.length; r++) {
-    const row = rows[r];
-    const variantName = getCellStr(row, 0);
-    if (!variantName || variantName.toUpperCase() === 'VARIAN KUE' || variantName.toUpperCase() === 'TOTAL') {
-      continue;
-    }
-    const quantitiesByCol = {};
-    dates.forEach((d) => {
-      quantitiesByCol[d.colIndex] = getCellNum(row, d.colIndex);
-    });
-    variants.push({
-      name: variantName.trim(),
-      nameUpper: variantName.trim().toUpperCase(),
-      quantitiesByCol
-    });
-  }
-
-  return { dates, variants };
-}
-
-// Ambil stok PRD untuk tanggal tertentu dari spreadsheet eksternal Stock PRD (jika ada tab tanggal tsb)
-async function tryFetchExternalPrdStockByDate(isoDate) {
-  const hintEl = document.getElementById('prdStockHint');
-  const tabNamePadded = formatIsoToSheetTabName(isoDate, true);
-  const tabNameUnpadded = formatIsoToSheetTabName(isoDate, false);
-  if (!tabNamePadded) return false;
-
-  hintEl.textContent = `Mencari sheet "${tabNamePadded}" di Stock PRD...`;
-
-  for (const candidateTab of [tabNamePadded, tabNameUnpadded]) {
+  let loadedFromSheet = false;
+  for (const tabName of [tabPadded, tabUnpadded]) {
+    if (!tabName) continue;
     try {
-      const table = await fetchSheetGviz(PRD_STOCK_SPREADSHEET_ID, candidateTab, 7000);
+      const table = await fetchSheetGviz(SPK_SHEET_ID, tabName, 'AY17:BB29', 9000);
       const rows = table.rows || [];
-      const newMap = {};
-      let matchCount = 0;
+      let foundCount = 0;
+      rows.forEach((row) => {
+        const colA = getCellStr(row, 0).toUpperCase();
+        const variant = getCellStr(row, 2).toUpperCase();
+        const qty = getCellNum(row, 3);
+        if (!variant || colA.includes('TOTAL')) return;
+        baseQty[variant] = qty;
+        foundCount++;
+      });
+      if (foundCount > 0) {
+        loadedFromSheet = true;
+        state.spkQuantities = baseQty;
+        if (statusEl) statusEl.textContent = `SPK Terhubung: Tab "${tabName}" (${foundCount} varian dari AY17:BB29)`;
+        break;
+      }
+    } catch (e) {
+      // Coba format tab lain
+    }
+  }
+
+  if (!loadedFromSheet) {
+    // Fallback ke SPK tersimpan lokal/D1 jika tab tanggal belum dibuat di sheet
+    try {
+      const saved = JSON.parse(localStorage.getItem(LOCAL_SPK_D1_KEY) || '{}');
+      if (saved[isoDate]) {
+        Object.assign(baseQty, saved[isoDate]);
+        if (statusEl) statusEl.textContent = `Tab "${tabPadded}" belum ada di Sheet SPK. Memakai SPK tersimpan.`;
+      } else if (statusEl) {
+        statusEl.textContent = `Tab "${tabPadded}" belum ada di Sheet SPK. Silakan input manual.`;
+      }
+    } catch (e) {}
+    state.spkQuantities = baseQty;
+  }
+
+  renderSpkGrid();
+  recalculateAndRender();
+}
+
+async function fetchPrdStockForDate(isoDate) {
+  state.prdDate = isoDate;
+  const hint = document.getElementById('prdStatusHint');
+  if (hint) hint.textContent = `Menarik INPUT_SO tanggal ${formatIsoReadable(isoDate)}...`;
+
+  try {
+    const table = await fetchSheetGviz(PRD_SO_SHEET_ID, 'INPUT_SO', '', 12000);
+    const rows = table.rows || [];
+    const stockMap = {};
+    const bulkyMap = {};
+    let rowCount = 0;
+
+    rows.forEach((row) => {
+      const tsIso = parseTimestampCellToIso(row.c?.[1]);
+      const periodeStr = getCellStr(row, 2); // contoh: SO-2026-12-09
+      const periodeIso = periodeStr.replace(/^SO-/i, '');
+      const rowIso = /^\d{4}-\d{2}-\d{2}$/.test(periodeIso) ? periodeIso : tsIso;
+
+      if (rowIso !== isoDate) return;
+
+      const status = getCellStr(row, 19).toUpperCase();
+      if (status && status !== 'VALID') return;
+
+      const kodeSap = getCellStr(row, 3).toUpperCase();
+      if (!kodeSap || kodeSap === 'KODE SAP') return;
+
+      const qty = getCellNum(row, 15); // Kolom P: Total Qty SO
+      const bulky = getCellNum(row, 7); // Kolom H: Bulky
+
+      stockMap[kodeSap] = (stockMap[kodeSap] || 0) + qty;
+      if (bulky > 0) bulkyMap[kodeSap] = bulky;
+      rowCount++;
+    });
+
+    state.prdStockMap = stockMap;
+    state.prdBulkyMap = bulkyMap;
+    const uniqueCount = Object.keys(stockMap).length;
+    if (hint) {
+      hint.textContent =
+        uniqueCount > 0
+          ? `Terhubung INPUT_SO (${formatIsoReadable(isoDate)}): ${uniqueCount} Kode SAP (${rowCount} baris VALID)`
+          : `Belum ada data INPUT_SO VALID pada ${formatIsoReadable(isoDate)} (stok PRD = 0)`;
+    }
+  } catch (err) {
+    if (hint) hint.textContent = `Gagal tarik Stock PRD: ${err.message}`;
+  }
+
+  recalculateAndRender();
+}
+
+async function fetchWrhStockForDate(isoDate) {
+  state.wrhDate = isoDate;
+  const hint = document.getElementById('wrhStatusHint');
+  const tabPadded = formatIsoToTabName(isoDate, true);
+  const tabUnpadded = formatIsoToTabName(isoDate, false);
+  if (hint) hint.textContent = `Menarik Stock WHS tab "${tabPadded}"...`;
+
+  let loaded = false;
+  for (const tabName of [tabPadded, tabUnpadded]) {
+    if (!tabName) continue;
+    try {
+      const table = await fetchSheetGviz(WHS_SO_SHEET_ID, tabName, '', 10000);
+      const rows = table.rows || [];
+      const stockMap = {};
 
       rows.forEach((row) => {
-        // Di sheet Stock PRD eksternal: Kolom D (index 3) = Kode SAP, Kolom E (index 4) = Item, Kolom J (index 9) = Stok Akhir PRD
-        const kodeSap = getCellStr(row, 3).toUpperCase();
-        const itemName = getCellStr(row, 4).toUpperCase();
-        if (!kodeSap || kodeSap === 'KODE SAP') return;
-        const stokAkhir = getCellNum(row, 9);
-        newMap[kodeSap] = stokAkhir;
-        if (itemName) newMap[itemName] = stokAkhir;
-        matchCount++;
+        // Bagian A: Bahan Baku Produksi (Col C = Item Number, Col G = Fisik)
+        const kodeA = getCellStr(row, 2).toUpperCase();
+        if (kodeA && kodeA !== 'ITEM NUMBER') {
+          stockMap[kodeA] = getCellNum(row, 6);
+        }
+        // Bagian B: Bahan Baku Store (Col M = Item Number, Col Q = Fisik) sebagai pelengkap
+        const kodeB = getCellStr(row, 12).toUpperCase();
+        if (kodeB && kodeB !== 'ITEM NUMBER' && !(kodeB in stockMap)) {
+          stockMap[kodeB] = getCellNum(row, 16);
+        }
       });
 
-      if (matchCount > 5) {
-        state.prdStockMap = newMap;
-        hintEl.textContent = `Terhubung: Sheet "${candidateTab}" (${matchCount} item)`;
-        recalculateAndRender();
-        return true;
+      const count = Object.keys(stockMap).length;
+      if (count > 0) {
+        state.wrhStockMap = stockMap;
+        loaded = true;
+        if (hint) hint.textContent = `Terhubung WHS tab "${tabName}": ${count} item (kolom Fisik)`;
+        break;
       }
-    } catch (err) {
-      // Lanjut coba kandidat berikutnya atau fallback
+    } catch (e) {
+      // Coba format tab lain
     }
   }
 
-  hintEl.textContent = `Tab "${tabNamePadded}" tidak ditemukan, memakai Stock_Produksi utama`;
-  return false;
+  if (!loaded) {
+    state.wrhStockMap = {};
+    if (hint) hint.textContent = `Tab WHS "${tabPadded}" tidak ditemukan (stok WHS = 0)`;
+  }
+
+  recalculateAndRender();
 }
 
-// Ambil nilai dasar SPK untuk varian kue pada tanggal terpilih (Prioritas: Database D1 -> Google Sheet -> 0)
-function getBaseSpkQtyForVariant(variantNameUpper) {
-  const isoDate = state.selectedSpkIsoDate;
-  if (isoDate && state.d1SpkSchedules && state.d1SpkSchedules[isoDate]) {
-    const d1Day = state.d1SpkSchedules[isoDate];
-    if (d1Day.hasOwnProperty(variantNameUpper)) {
-      return Number(d1Day[variantNameUpper]) || 0;
+// =========================================================
+// 2. MULTI-BOM (BOM 1, BOM 2, DST.) DI CLOUDFLARE D1
+// =========================================================
+function getLocalBomVersions() {
+  try {
+    const list = JSON.parse(localStorage.getItem(LOCAL_BOM_VERSIONS_KEY) || '[]');
+    if (list.length > 0) return list;
+  } catch (e) {}
+  return [{ id: 1, name: 'BOM 1 (Utama)', description: 'Resep standar produksi Makassar' }];
+}
+
+function saveLocalBomVersions(list) {
+  try {
+    localStorage.setItem(LOCAL_BOM_VERSIONS_KEY, JSON.stringify(list));
+  } catch (e) {}
+}
+
+function getLocalBomItemsMap() {
+  try {
+    return JSON.parse(localStorage.getItem(LOCAL_BOM_ITEMS_KEY) || '{}');
+  } catch (e) {
+    return {};
+  }
+}
+
+function saveLocalBomItemsMap(map) {
+  try {
+    localStorage.setItem(LOCAL_BOM_ITEMS_KEY, JSON.stringify(map));
+  } catch (e) {}
+}
+
+async function loadBomVersions() {
+  try {
+    if (window.location.protocol.startsWith('http')) {
+      const resp = await fetch('/api/bom/versions');
+      if (resp.ok) {
+        const data = await resp.json();
+        if (data.ok && Array.isArray(data.versions) && data.versions.length > 0) {
+          state.bomVersions = data.versions;
+          state.d1Bound = Boolean(data.d1Bound);
+          if (data.d1Bound) {
+            renderBomVersionDropdowns();
+            return;
+          }
+        }
+      }
     }
-  }
-  const colIdx = state.selectedSpkColIndex;
-  if (colIdx !== null && colIdx !== undefined) {
-    const vObj = state.spkData.variants.find((v) => v.nameUpper === variantNameUpper);
-    if (vObj) {
-      return vObj.quantitiesByCol[colIdx] || 0;
+  } catch (e) {}
+
+  state.bomVersions = getLocalBomVersions();
+  renderBomVersionDropdowns();
+}
+
+function renderBomVersionDropdowns() {
+  const selects = ['selectBomVersion', 'bomModalVersionSelect', 'cloneBomSource'];
+  selects.forEach((id) => {
+    const el = document.getElementById(id);
+    if (!el) return;
+    const prev = Number(el.value) || state.activeBomVersionId;
+    el.innerHTML = '';
+    if (id === 'cloneBomSource') {
+      const emptyOpt = document.createElement('option');
+      emptyOpt.value = '';
+      emptyOpt.textContent = '(Kosong / Tanpa Duplikat)';
+      el.appendChild(emptyOpt);
     }
-  }
-  return 0;
+    state.bomVersions.forEach((v) => {
+      const opt = document.createElement('option');
+      opt.value = String(v.id);
+      opt.textContent = v.itemCount ? `${v.name} (${v.itemCount} resep)` : v.name;
+      el.appendChild(opt);
+    });
+    if (id !== 'cloneBomSource') {
+      const exists = state.bomVersions.some((v) => Number(v.id) === prev);
+      el.value = String(exists ? prev : state.bomVersions[0]?.id || 1);
+    } else if (state.bomVersions[0]) {
+      el.value = String(state.bomVersions[0].id);
+    }
+  });
 }
 
-// Ambil nilai efektif SPK (termasuk angka yang sedang diketik user sebelum klik Simpan)
-function getEffectiveSpkQtyForVariant(variantNameUpper) {
-  if (state.simulatedSpkOverrides.hasOwnProperty(variantNameUpper)) {
-    return state.simulatedSpkOverrides[variantNameUpper];
+async function loadBomForVersion(versionId) {
+  state.activeBomVersionId = Number(versionId) || 1;
+  const hint = document.getElementById('bomStatusHint');
+  const activeVer = state.bomVersions.find((v) => Number(v.id) === state.activeBomVersionId);
+  const verName = activeVer ? activeVer.name : `BOM ${state.activeBomVersionId}`;
+
+  try {
+    if (window.location.protocol.startsWith('http')) {
+      const resp = await fetch(`/api/bom?versionId=${encodeURIComponent(state.activeBomVersionId)}`);
+      if (resp.ok) {
+        const data = await resp.json();
+        if (data.ok && data.d1Bound && Array.isArray(data.rows)) {
+          state.d1Bound = true;
+          state.bomList = data.rows.map((r) => ({
+            id: r.id,
+            varianKue: String(r.varianKue || '').toUpperCase(),
+            bahanBaku: String(r.bahanBaku || '').toUpperCase(),
+            satuan: String(r.satuan || 'KG').toUpperCase(),
+            qtyPerBox: Number(r.qtyPerBox) || 0
+          }));
+          if (hint) hint.textContent = `Aktif: ${verName} (${state.bomList.length} resep di Cloudflare D1)`;
+          recalculateAndRender();
+          return;
+        }
+      }
+    }
+  } catch (e) {}
+
+  // Fallback lokal / Google Sheet BOM
+  const localMap = getLocalBomItemsMap();
+  if (Array.isArray(localMap[state.activeBomVersionId])) {
+    state.bomList = localMap[state.activeBomVersionId];
+  } else {
+    const bomTable = await fetchSheetGviz(MASTER_RMPM_SHEET_ID, 'BOM');
+    const parsed = [];
+    (bomTable.rows || []).forEach((row, idx) => {
+      const vk = getCellStr(row, 0).toUpperCase();
+      const bb = getCellStr(row, 1).toUpperCase();
+      const sat = getCellStr(row, 2).toUpperCase() || 'KG';
+      const qty = getCellNum(row, 3);
+      if (vk && vk !== 'VARIAN KUE' && vk !== '-' && bb && qty > 0) {
+        parsed.push({ id: idx + 1, varianKue: vk, bahanBaku: bb, satuan: sat, qtyPerBox: qty });
+      }
+    });
+    state.bomList = parsed;
+    localMap[state.activeBomVersionId] = parsed;
+    saveLocalBomItemsMap(localMap);
   }
-  return getBaseSpkQtyForVariant(variantNameUpper);
+
+  if (hint) hint.textContent = `Aktif: ${verName} (${state.bomList.length} resep)`;
+  recalculateAndRender();
 }
 
-// Hitung ulang seluruh baris Kebutuhan RMPM & Perlu ITR
-function recalculateAllRows() {
-  // Map target SPK per varian kue
-  const spkQtyMap = {};
-  state.spkData.variants.forEach((v) => {
-    spkQtyMap[v.nameUpper] = getEffectiveSpkQtyForVariant(v.nameUpper);
+// =========================================================
+// 3. KALKULASI KEBUTUHAN RMPM & ANGKA FINAL ITR
+// =========================================================
+function getFinalOverrideKey(kodeSap) {
+  return `${state.spkDate}_BOM${state.activeBomVersionId}__${kodeSap}`;
+}
+
+function loadFinalOverrides() {
+  try {
+    state.finalOverrides = JSON.parse(localStorage.getItem(LOCAL_FINALS_KEY) || '{}');
+  } catch (e) {
+    state.finalOverrides = {};
+  }
+  if (window.location.protocol.startsWith('http')) {
+    fetch('/api/actuals')
+      .then((r) => (r.ok ? r.json() : null))
+      .then((data) => {
+        if (data && data.ok && data.actuals) {
+          state.finalOverrides = { ...state.finalOverrides, ...data.actuals };
+          renderTable();
+        }
+      })
+      .catch(() => {});
+  }
+}
+
+async function saveFinalOverride(kodeSap, value) {
+  const key = getFinalOverrideKey(kodeSap);
+  if (value === '' || value === null) {
+    delete state.finalOverrides[key];
+  } else {
+    state.finalOverrides[key] = value;
+  }
+  try {
+    localStorage.setItem(LOCAL_FINALS_KEY, JSON.stringify(state.finalOverrides));
+  } catch (e) {}
+
+  if (window.location.protocol.startsWith('http')) {
+    try {
+      await fetch('/api/actuals', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          spkDate: `${state.spkDate}_BOM${state.activeBomVersionId}`,
+          kodeSap,
+          actualVal: value === null ? '' : String(value)
+        })
+      });
+    } catch (e) {}
+  }
+}
+
+function renderSpkGrid() {
+  const grid = document.getElementById('spkVariantsGrid');
+  if (!grid) return;
+
+  const variants = Object.keys(state.spkQuantities).length > 0 ? Object.keys(state.spkQuantities) : DEFAULT_VARIANTS;
+  let totalBoxes = 0;
+
+  grid.innerHTML = variants
+    .map((v, idx) => {
+      const qty = Number(state.spkQuantities[v]) || 0;
+      totalBoxes += qty;
+      return `
+        <div class="spk-variant-card ${qty > 0 ? 'active-spk' : ''}">
+          <label class="spk-variant-name" for="spkInp_${idx}">${v}</label>
+          <div class="spk-variant-input-wrap">
+            <input id="spkInp_${idx}" type="number" min="0" step="1" class="spk-variant-input" data-variant="${v}" value="${qty}" />
+            <span class="spk-variant-unit">BOX</span>
+          </div>
+        </div>
+      `;
+    })
+    .join('');
+
+  document.getElementById('totalSpkBoxes').textContent = `${formatNum(totalBoxes, 0)} Box`;
+
+  grid.querySelectorAll('.spk-variant-input').forEach((inp) => {
+    inp.addEventListener('input', (e) => {
+      const v = e.target.getAttribute('data-variant');
+      const val = parseFloat(e.target.value);
+      state.spkQuantities[v] = isNaN(val) || val < 0 ? 0 : val;
+      e.target.closest('.spk-variant-card')?.classList.toggle('active-spk', state.spkQuantities[v] > 0);
+      const sum = Object.values(state.spkQuantities).reduce((a, b) => a + (Number(b) || 0), 0);
+      document.getElementById('totalSpkBoxes').textContent = `${formatNum(sum, 0)} Box`;
+      recalculateAndRender();
+    });
   });
 
-  state.computedRows = state.masterItems.map((item, index) => {
-    const keyName = item.bahanBaku.toUpperCase();
+  applyAppConfig();
+}
+
+function recalculateAndRender() {
+  state.computedRows = state.masterItems.map((item, idx) => {
     const keySap = item.kodeSap.toUpperCase();
+    const keyName = item.bahanBaku.toUpperCase();
 
-    // Cari semua baris BOM yang cocok dengan Bahan Baku atau Kode SAP
-    const matchingBom = state.bomList.filter(
-      (b) => b.bahanBaku === keyName || b.bahanBaku === keySap
-    );
-
-    let calculatedKebutuhan = 0;
+    const matchingBom = state.bomList.filter((b) => b.bahanBaku === keyName || b.bahanBaku === keySap);
+    let totalKebutuhan = 0;
     const bomBreakdown = [];
 
     matchingBom.forEach((b) => {
-      const spkBoxes = spkQtyMap[b.varianKue] || 0;
+      const spkBoxes = Number(state.spkQuantities[b.varianKue]) || 0;
       const subTotal = b.qtyPerBox * spkBoxes;
-      calculatedKebutuhan += subTotal;
-      bomBreakdown.push({
-        varianKue: b.varianKue,
-        qtyPerBox: b.qtyPerBox,
-        spkBoxes,
-        subTotal
-      });
+      totalKebutuhan += subTotal;
+      bomBreakdown.push({ varianKue: b.varianKue, qtyPerBox: b.qtyPerBox, spkBoxes, subTotal });
     });
 
-    // Jika item tidak ada di BOM sama sekali (fallback ke nilai sheet)
-    const totalKebutuhan = matchingBom.length > 0 ? calculatedKebutuhan : item.sheetTotalKebutuhan;
-
-    // Stok Produksi & Stok Gudang dari VLOOKUP map (atau fallback ke nilai sheet)
-    const stokProduksi = state.prdStockMap.hasOwnProperty(keyName)
-      ? state.prdStockMap[keyName]
-      : state.prdStockMap.hasOwnProperty(keySap)
-        ? state.prdStockMap[keySap]
-        : item.sheetStokProduksi;
-
-    const stokGudang = state.wrhStockMap.hasOwnProperty(keyName)
-      ? state.wrhStockMap[keyName]
-      : state.wrhStockMap.hasOwnProperty(keySap)
-        ? state.wrhStockMap[keySap]
-        : item.sheetStokGudang;
-
-    // Rumus G: Selisih = Stok Produksi - Total Kebutuhan
+    const stokProduksi = state.prdStockMap[keySap] || 0;
+    const stokGudang = state.wrhStockMap[keySap] || 0;
+    const bulky = state.prdBulkyMap[keySap] || item.bulky || 1;
     const selisih = stokProduksi - totalKebutuhan;
+    const perluItr = selisih < -1e-9 ? ceilingToMultiple(-selisih, bulky) : 0;
 
-    // Rumus I: IF(Selisih < 0, CEILING(-Selisih, Bulky), 0)
-    let perluItr = 0;
-    if (selisih < -1e-9) {
-      perluItr = ceilingToMultiple(-selisih, item.bulky);
-    }
+    const overrideKey = getFinalOverrideKey(keySap);
+    const hasCustomFinal = state.finalOverrides.hasOwnProperty(overrideKey) && state.finalOverrides[overrideKey] !== '';
+    const finalItr = hasCustomFinal ? Number(state.finalOverrides[overrideKey]) : perluItr;
 
-    const needItr = perluItr > 0;
-    const wrhShort = needItr && stokGudang < perluItr;
-
-    const overrideKey = `${state.selectedSpkIsoDate}__${item.kodeSap}`;
-    const aktualVal = state.actualOverrides.hasOwnProperty(overrideKey)
-      ? state.actualOverrides[overrideKey]
-      : item.sheetAktual;
+    const needItr = finalItr > 0;
+    const wrhShort = needItr && stokGudang < finalItr;
 
     return {
-      index: index + 1,
+      index: idx + 1,
       kodeSap: item.kodeSap,
       bahanBaku: item.bahanBaku,
       satuan: item.satuan,
@@ -508,254 +666,62 @@ function recalculateAllRows() {
       stokProduksi,
       stokGudang,
       selisih,
-      bulky: item.bulky,
+      bulky,
       perluItr,
-      aktual: aktualVal,
+      finalItr,
+      hasCustomFinal,
       needItr,
       wrhShort,
       bomBreakdown
     };
   });
+
+  document.getElementById('countAll').textContent = state.computedRows.length;
+  document.getElementById('countNeedItr').textContent = state.computedRows.filter((r) => r.needItr).length;
+  document.getElementById('countSafe').textContent = state.computedRows.filter((r) => !r.needItr).length;
+  document.getElementById('countWrhShort').textContent = state.computedRows.filter((r) => r.wrhShort).length;
+
+  renderTable();
 }
 
-function setRingProgress(circleId, pctId, pct) {
-  const safePct = Math.max(0, Math.min(100, Math.round(pct)));
-  const circle = document.getElementById(circleId);
-  const label = document.getElementById(pctId);
-  if (circle) {
-    const circumference = 138.23;
-    circle.style.strokeDashoffset = String(circumference - (circumference * safePct) / 100);
-  }
-  if (label) {
-    label.textContent = `${safePct}%`;
-  }
-}
-
-function renderSummaryAndKpis() {
-  const totalItems = state.computedRows.length;
-  const needItrItems = state.computedRows.filter((r) => r.needItr);
-  const safeItems = state.computedRows.filter((r) => !r.needItr);
-  const wrhAlertItems = state.computedRows.filter((r) => r.wrhShort);
-
-  let totalBoxes = 0;
-  let activeVariants = 0;
-  const variantRows = [];
-  state.spkData.variants.forEach((v) => {
-    const qty = getEffectiveSpkQtyForVariant(v.nameUpper);
-    totalBoxes += qty;
-    if (qty > 0) activeVariants++;
-    variantRows.push({ name: v.name, qty });
-  });
-
-  const pctNeed = totalItems > 0 ? Math.round((needItrItems.length / totalItems) * 100) : 0;
-  const pctSafe = totalItems > 0 ? Math.round((safeItems.length / totalItems) * 100) : 0;
-  const pctWrh = totalItems > 0 ? Math.round((wrhAlertItems.length / totalItems) * 100) : 0;
-  const pctSpk = state.spkData.variants.length > 0
-    ? Math.round((activeVariants / state.spkData.variants.length) * 100)
-    : 0;
-
-  document.getElementById('kpiNeedItrCount').textContent = `${needItrItems.length}`;
-  document.getElementById('kpiNeedItrSub').textContent = `${needItrItems.length} dari ${totalItems} item perlu ITR`;
-  setRingProgress('ringNeedItr', 'pctNeedItr', pctNeed);
-
-  document.getElementById('kpiSafeCount').textContent = `${safeItems.length}`;
-  document.getElementById('kpiSafeSub').textContent = `Stok produksi mencukupi`;
-  setRingProgress('ringSafe', 'pctSafe', pctSafe);
-
-  document.getElementById('kpiWrhAlertCount').textContent = `${wrhAlertItems.length}`;
-  document.getElementById('kpiWrhAlertSub').textContent =
-    wrhAlertItems.length > 0
-      ? `${wrhAlertItems.length} item stok WRH < ITR`
-      : `Semua stok gudang cukup`;
-  setRingProgress('ringWrhAlert', 'pctWrhAlert', pctWrh);
-
-  document.getElementById('kpiSpkTotalBoxes').textContent = `${formatNum(totalBoxes, 0)}`;
-  document.getElementById('kpiSpkActiveVariants').textContent = `${activeVariants} dari ${state.spkData.variants.length} varian aktif`;
-  setRingProgress('ringSpkActive', 'pctSpkActive', pctSpk);
-
-  const dateChip = document.getElementById('overviewDateChip');
-  if (dateChip) {
-    dateChip.textContent = `Tanggal SPK: ${formatIsoToReadable(state.selectedSpkIsoDate)}`;
-  }
-
-  // Semi-Circle Readiness Gauge (Kesiapan Stok Produksi)
-  const gaugeArc = document.getElementById('readinessGaugeArc');
-  const gaugeVal = document.getElementById('readinessPctValue');
-  const gaugeSub = document.getElementById('readinessSubText');
-  if (gaugeArc) {
-    const arcLen = 270.18;
-    gaugeArc.style.strokeDashoffset = String(arcLen - (arcLen * pctSafe) / 100);
-  }
-  if (gaugeVal) gaugeVal.textContent = `${pctSafe}%`;
-  if (gaugeSub) gaugeSub.textContent = `${safeItems.length} dari ${totalItems} item aman tanpa ITR`;
-
-  // Distribusi Target SPK per Varian Kue
-  const barsContainer = document.getElementById('spkDistributionBars');
-  if (barsContainer) {
-    const sorted = [...variantRows].sort((a, b) => b.qty - a.qty).slice(0, 5);
-    if (sorted.length === 0 || totalBoxes === 0) {
-      barsContainer.innerHTML = `<div class="empty-inline">Belum ada target box pada tanggal SPK ini. Isi angka Box di bagian Input SPK.</div>`;
-    } else {
-      barsContainer.innerHTML = sorted
-        .map((item, i) => {
-          const share = totalBoxes > 0 ? Math.round((item.qty / totalBoxes) * 100) : 0;
-          const barClass = i === 0 ? 'prog-bar bar-warm' : 'prog-bar';
-          return `
-            <div class="prog-item">
-              <div class="prog-row">
-                <span class="prog-name">${item.name}</span>
-                <span class="prog-val">${formatNum(item.qty, 0)} Box (${share}%)</span>
-              </div>
-              <div class="prog-track">
-                <div class="${barClass}" style="width: ${share}%"></div>
-              </div>
-            </div>
-          `;
-        })
-        .join('');
-    }
-  }
-
-  document.getElementById('countAll').textContent = totalItems;
-  document.getElementById('countNeedItr').textContent = needItrItems.length;
-  document.getElementById('countSafe').textContent = safeItems.length;
-  document.getElementById('countWrhShort').textContent = wrhAlertItems.length;
-}
-
-// Update badge status sumber SPK (Database D1 vs Google Sheet vs Belum Disimpan)
-function updateSpkHeaderBadges() {
-  const badge = document.getElementById('spkPanelDateBadge');
-  const sourceBadge = document.getElementById('spkSourceBadge');
-  const resetBtn = document.getElementById('btnResetSpkSim');
-  const isoDate = state.selectedSpkIsoDate;
-  const hasSim = Object.keys(state.simulatedSpkOverrides).length > 0;
-  const isSavedInD1 = Boolean(isoDate && state.d1SpkSchedules && state.d1SpkSchedules[isoDate]);
-
-  badge.textContent = isoDate ? formatIsoToReadable(isoDate) : '-';
-
-  if (sourceBadge) {
-    sourceBadge.className = 'badge badge-source';
-    if (hasSim) {
-      sourceBadge.textContent = 'Sedang Diedit (Belum Disimpan)';
-      sourceBadge.classList.add('is-editing');
-    } else if (isSavedInD1) {
-      sourceBadge.textContent = 'Tersimpan di Database D1';
-      sourceBadge.classList.add('is-d1');
-    } else if (state.selectedSpkColIndex !== null) {
-      sourceBadge.textContent = 'Data Google Sheet';
-    } else {
-      sourceBadge.textContent = 'Tanggal Baru (Silakan Input SPK)';
-      sourceBadge.classList.add('is-new');
-    }
-  }
-
-  if (resetBtn) {
-    resetBtn.classList.toggle('hidden', !hasSim && !isSavedInD1);
-    resetBtn.textContent = hasSim ? 'Batal Edit' : 'Hapus SPK D1 (Reset ke Sheet)';
-  }
-}
-
-// Render Panel Input & Rincian Target SPK Harian
-function renderSpkVariantsPanel() {
-  const grid = document.getElementById('spkVariantsGrid');
-  updateSpkHeaderBadges();
-
-  grid.innerHTML = '';
-  state.spkData.variants.forEach((v, idx) => {
-    const currentQty = getEffectiveSpkQtyForVariant(v.nameUpper);
-    const inputId = `spkVarInput_${idx}`;
-
-    const card = document.createElement('div');
-    card.className = `spk-variant-card ${currentQty > 0 ? 'active-spk' : ''}`;
-    card.innerHTML = `
-      <label class="spk-variant-name" for="${inputId}">${v.name}</label>
-      <div class="spk-variant-input-wrap">
-        <input
-          id="${inputId}"
-          type="number"
-          min="0"
-          step="1"
-          class="spk-variant-input"
-          data-variant="${v.nameUpper}"
-          value="${currentQty}"
-          title="Ketik jumlah target Box untuk varian ${v.name}"
-        />
-        <span class="spk-variant-unit">BOX</span>
-      </div>
-    `;
-    grid.appendChild(card);
-  });
-
-  grid.querySelectorAll('.spk-variant-input').forEach((inp) => {
-    inp.addEventListener('input', (e) => {
-      const variantUpper = e.target.getAttribute('data-variant');
-      const val = parseFloat(e.target.value);
-      state.simulatedSpkOverrides[variantUpper] = isNaN(val) || val < 0 ? 0 : val;
-      e.target.closest('.spk-variant-card')?.classList.toggle('active-spk', state.simulatedSpkOverrides[variantUpper] > 0);
-      recalculateAndRender(false);
-    });
-  });
-}
-
-// Filter & Sort baris untuk tabel
-function getFilteredAndSortedRows() {
+function getFilteredRows() {
   let rows = [...state.computedRows];
+  if (state.activeFilter === 'need_itr') rows = rows.filter((r) => r.needItr);
+  else if (state.activeFilter === 'safe') rows = rows.filter((r) => !r.needItr);
+  else if (state.activeFilter === 'wrh_short') rows = rows.filter((r) => r.wrhShort);
 
-  if (state.activeFilter === 'need_itr') {
-    rows = rows.filter((r) => r.needItr);
-  } else if (state.activeFilter === 'safe') {
-    rows = rows.filter((r) => !r.needItr);
-  } else if (state.activeFilter === 'wrh_short') {
-    rows = rows.filter((r) => r.wrhShort);
-  }
+  if (state.categoryFilter !== 'ALL') rows = rows.filter((r) => r.category === state.categoryFilter);
 
-  if (state.categoryFilter !== 'ALL') {
-    rows = rows.filter((r) => r.category === state.categoryFilter);
-  }
-
-  if (state.searchQuery.trim() !== '') {
+  if (state.searchQuery.trim()) {
     const q = state.searchQuery.trim().toLowerCase();
-    rows = rows.filter(
-      (r) =>
-        r.kodeSap.toLowerCase().includes(q) ||
-        r.bahanBaku.toLowerCase().includes(q)
-    );
+    rows = rows.filter((r) => r.kodeSap.toLowerCase().includes(q) || r.bahanBaku.toLowerCase().includes(q));
   }
 
   if (state.sortField !== 'default') {
-    const field = state.sortField;
+    const f = state.sortField;
     const dir = state.sortAsc ? 1 : -1;
-    rows.sort((a, b) => {
-      const va = a[field];
-      const vb = b[field];
-      if (typeof va === 'string') {
-        return va.localeCompare(vb) * dir;
-      }
-      return (va - vb) * dir;
-    });
+    rows.sort((a, b) => (typeof a[f] === 'string' ? a[f].localeCompare(b[f]) * dir : (a[f] - b[f]) * dir));
   }
-
   return rows;
 }
 
-// Render Tabel Utama RMPM
 function renderTable() {
   const tbody = document.getElementById('rmpmTableBody');
-  const rows = getFilteredAndSortedRows();
+  const rows = getFilteredRows();
 
-  // Update header cetak
-  const prdDateVal = document.getElementById('inputPrdDate').value;
-  const wrhDateVal = document.getElementById('inputWrhDate').value;
-  document.getElementById('printMetaInfo').textContent =
-    `Tanggal SPK: ${formatIsoToReadable(state.selectedSpkIsoDate)} | Tanggal SO PRD: ${formatIsoToReadable(prdDateVal)} | Tanggal SO WRH: ${formatIsoToReadable(wrhDateVal)} | Dicetak: ${new Date().toLocaleString('id-ID')}`;
+  const activeVer = state.bomVersions.find((v) => Number(v.id) === state.activeBomVersionId);
+  const printMeta = document.getElementById('printMetaInfo');
+  if (printMeta) {
+    printMeta.textContent = `SPK: ${formatIsoReadable(state.spkDate)} | BOM: ${activeVer?.name || 'BOM 1'} | Stock PRD: ${formatIsoReadable(state.prdDate)} | Stock WHS: ${formatIsoReadable(state.wrhDate)}`;
+  }
 
   if (rows.length === 0) {
     tbody.innerHTML = `
       <tr>
         <td colspan="12" class="empty-state">
-          <div>Tidak ada bahan baku yang cocok dengan filter atau kata kunci saat ini.</div>
+          <div>Tidak ada bahan baku yang sesuai filter saat ini.</div>
           <div class="state-actions">
-            <button type="button" id="btnResetFilters" class="btn btn-sm btn-outline">Reset Semua Filter</button>
+            <button type="button" id="btnResetFilters" class="btn btn-sm btn-outline">Reset Filter</button>
           </div>
         </td>
       </tr>
@@ -777,31 +743,22 @@ function renderTable() {
   }
 
   tbody.innerHTML = rows
-    .map((r, idx) => {
-      const selisihClass = r.selisih < -1e-9 ? 'val-negative' : 'val-positive';
-      const selisihPrefix = r.selisih > 0 ? '+' : '';
-
-      const itrCellHtml = r.needItr
-        ? `<span class="itr-highlight">${formatNum(r.perluItr, 2)}</span>`
-        : `<span class="itr-zero">0</span>`;
-
-      let statusHtml = '';
-      if (r.wrhShort) {
-        statusHtml = `<span class="status-badge status-wrh-warn">Gudang Kurang</span>`;
-      } else if (r.needItr) {
-        statusHtml = `<span class="status-badge status-need-itr">Perlu ITR</span>`;
-      } else {
-        statusHtml = `<span class="status-badge status-safe">Stok Aman</span>`;
-      }
+    .map((r, i) => {
+      const selClass = r.selisih < -1e-9 ? 'val-negative' : 'val-positive';
+      const selPrefix = r.selisih > 0 ? '+' : '';
+      const saranHtml = r.perluItr > 0 ? `<span class="itr-highlight">${formatNum(r.perluItr, 2)}</span>` : `<span class="itr-zero">0</span>`;
+      const statusHtml = r.wrhShort
+        ? `<span class="status-badge status-wrh-warn">WHS Kurang</span>`
+        : r.needItr
+          ? `<span class="status-badge status-need-itr">Perlu ITR</span>`
+          : `<span class="status-badge status-safe">Stok Aman</span>`;
 
       return `
         <tr class="${r.needItr ? 'row-need-itr' : ''}">
-          <td class="col-no">${idx + 1}</td>
+          <td class="col-no">${i + 1}</td>
+          <td><span class="sap-code sap-${r.category}">${r.kodeSap}</span></td>
           <td>
-            <span class="sap-code sap-${r.category}">${r.kodeSap}</span>
-          </td>
-          <td>
-            <button type="button" class="material-btn" data-sap="${r.kodeSap}" title="Klik untuk melihat rincian resep BOM bahan baku ini">
+            <button type="button" class="material-btn" data-sap="${r.kodeSap}">
               <span>${r.bahanBaku}</span>
               <span class="bom-hint">${r.bomBreakdown.length} resep</span>
             </button>
@@ -810,17 +767,18 @@ function renderTable() {
           <td class="col-num">${formatNum(r.totalKebutuhan, 3)}</td>
           <td class="col-num">${formatNum(r.stokProduksi, 2)}</td>
           <td class="col-num">${formatNum(r.stokGudang, 2)}</td>
-          <td class="col-num ${selisihClass}">${selisihPrefix}${formatNum(r.selisih, 2)}</td>
+          <td class="col-num ${selClass}">${selPrefix}${formatNum(r.selisih, 2)}</td>
           <td class="col-num">${formatNum(r.bulky, 2)}</td>
-          <td class="col-num col-itr-cell">${itrCellHtml}</td>
-          <td>
+          <td class="col-num">${saranHtml}</td>
+          <td class="col-num col-final-cell">
             <input
-              type="text"
-              class="actual-input"
+              type="number"
+              step="any"
+              min="0"
+              class="final-itr-input ${r.hasCustomFinal ? 'is-adjusted' : ''}"
               data-sap="${r.kodeSap}"
-              aria-label="Aktual ITR untuk ${r.bahanBaku}"
-              value="${r.aktual !== undefined && r.aktual !== null ? r.aktual : ''}"
-              placeholder="-"
+              aria-label="Final ITR untuk ${r.bahanBaku}"
+              value="${r.finalItr}"
             />
           </td>
           <td>${statusHtml}</td>
@@ -829,264 +787,101 @@ function renderTable() {
     })
     .join('');
 
-  // Event klik rincian BOM
   tbody.querySelectorAll('.material-btn').forEach((btn) => {
-    btn.addEventListener('click', () => {
-      const sap = btn.getAttribute('data-sap');
-      openBomModal(sap);
-    });
+    btn.addEventListener('click', () => openBomDetailModal(btn.getAttribute('data-sap')));
   });
 
-  // Event simpan input Aktual
-  tbody.querySelectorAll('.actual-input').forEach((inp) => {
-    inp.addEventListener('change', (e) => {
+  tbody.querySelectorAll('.final-itr-input').forEach((inp) => {
+    inp.addEventListener('change', async (e) => {
       const sap = e.target.getAttribute('data-sap');
-      saveActualOverride(state.selectedSpkIsoDate, sap, e.target.value.trim());
+      const raw = e.target.value.trim();
+      const val = raw === '' ? '' : Math.max(0, parseFloat(raw) || 0);
+      await saveFinalOverride(sap, val);
+      recalculateAndRender();
     });
   });
+
+  applyAppConfig();
 }
 
-function recalculateAndRender(renderSpkPanel = true) {
-  recalculateAllRows();
-  renderSummaryAndKpis();
-  if (renderSpkPanel) {
-    renderSpkVariantsPanel();
-  } else {
-    updateSpkHeaderBadges();
-  }
-  renderTable();
-  if (typeof applyAppConfig === 'function') {
-    applyAppConfig();
-  }
-}
-
-// Modal Rincian BOM per Bahan Baku
-function openBomModal(kodeSap) {
+function openBomDetailModal(kodeSap) {
   const row = state.computedRows.find((r) => r.kodeSap === kodeSap);
   if (!row) return;
-
-  document.getElementById('modalSapBadge').textContent = `${row.kodeSap} • ${row.satuan}`;
+  const activeVer = state.bomVersions.find((v) => Number(v.id) === state.activeBomVersionId);
+  document.getElementById('modalSapBadge').textContent = `${row.kodeSap} | ${row.satuan}`;
   document.getElementById('modalMaterialTitle').textContent = row.bahanBaku;
-  document.getElementById('modalSubtitle').textContent =
-    `Perhitungan Total Kebutuhan pada Tanggal SPK ${formatIsoToReadable(state.selectedSpkIsoDate)}:`;
+  document.getElementById('modalSubtitle').textContent = `Versi ${activeVer?.name || 'BOM 1'} pada SPK ${formatIsoReadable(state.spkDate)}:`;
 
   const tbody = document.getElementById('modalBomBody');
-  if (row.bomBreakdown.length === 0) {
-    tbody.innerHTML = `<tr><td colspan="4" class="empty-state">Tidak ada rincian BOM untuk kode ini.</td></tr>`;
-  } else {
-    tbody.innerHTML = row.bomBreakdown
-      .map(
-        (b) => `
-        <tr>
-          <td><strong>${b.varianKue}</strong></td>
-          <td class="text-right">${formatNum(b.qtyPerBox, 6)} ${row.satuan}</td>
-          <td class="text-right">${formatNum(b.spkBoxes, 0)} Box</td>
-          <td class="text-right"><strong>${formatNum(b.subTotal, 3)} ${row.satuan}</strong></td>
-        </tr>
-      `
-      )
-      .join('');
-  }
-
-  document.getElementById('modalTotalKebutuhan').textContent =
-    `${formatNum(row.totalKebutuhan, 3)} ${row.satuan}`;
+  tbody.innerHTML =
+    row.bomBreakdown.length === 0
+      ? `<tr><td colspan="4" class="empty-state">Tidak ada resep pada versi BOM ini.</td></tr>`
+      : row.bomBreakdown
+          .map(
+            (b) => `
+            <tr>
+              <td><strong>${b.varianKue}</strong></td>
+              <td class="text-right">${formatNum(b.qtyPerBox, 6)}</td>
+              <td class="text-right">${formatNum(b.spkBoxes, 0)} Box</td>
+              <td class="text-right"><strong>${formatNum(b.subTotal, 3)} ${row.satuan}</strong></td>
+            </tr>
+          `
+          )
+          .join('');
+  document.getElementById('modalTotalKebutuhan').textContent = `${formatNum(row.totalKebutuhan, 3)} ${row.satuan}`;
   document.getElementById('bomModal').classList.remove('hidden');
 }
 
-// Pilih Tanggal SPK berdasarkan ISO Date (misal "2026-11-09" atau tanggal baru)
-function selectSpkByIsoDate(isoDate) {
-  state.selectedSpkIsoDate = isoDate || '';
-  const foundSheetDate = state.spkData.dates.find((d) => d.isoDate === isoDate);
-  state.selectedSpkColIndex = foundSheetDate ? foundSheetDate.colIndex : null;
-
-  const datePicker = document.getElementById('inputSpkCustomDate');
-  if (datePicker && /^\d{4}-\d{2}-\d{2}$/.test(isoDate)) {
-    datePicker.value = isoDate;
-  }
-
-  const select = document.getElementById('selectSpkDate');
-  if (select) {
-    const hasOption = Array.from(select.options).some((o) => o.value === isoDate);
-    if (!hasOption && isoDate) {
-      const opt = document.createElement('option');
-      opt.value = isoDate;
-      opt.textContent = `${formatIsoToReadable(isoDate)} (Input Baru)`;
-      select.insertBefore(opt, select.firstChild);
-    }
-    select.value = isoDate;
-  }
-}
-
-// Populate Dropdown Tanggal SPK (Gabungan Tanggal dari Database D1 + Google Sheets)
-function populateSpkDateDropdown(preferredIsoDate) {
-  const select = document.getElementById('selectSpkDate');
-  select.innerHTML = '';
-
-  const d1Dates = Object.keys(state.d1SpkSchedules || {}).sort().reverse();
-  const sheetDates = state.spkData.dates || [];
-  const addedIso = new Set();
-
-  // 1. Tambahkan tanggal yang tersimpan di Database Cloudflare D1 terlebih dahulu
-  d1Dates.forEach((iso) => {
-    const opt = document.createElement('option');
-    opt.value = iso;
-    opt.textContent = `${formatIsoToReadable(iso)} (Database D1)`;
-    select.appendChild(opt);
-    addedIso.add(iso);
-  });
-
-  // 2. Tambahkan tanggal dari Google Sheet
-  sheetDates.forEach((d) => {
-    if (addedIso.has(d.isoDate)) return;
-    const opt = document.createElement('option');
-    opt.value = d.isoDate;
-    opt.textContent = d.label;
-    select.appendChild(opt);
-    addedIso.add(d.isoDate);
-  });
-
-  // Tentukan tanggal aktif
-  let targetIso = preferredIsoDate;
-  if (!targetIso || !addedIso.has(targetIso)) {
-    if (d1Dates.length > 0 && !preferredIsoDate) {
-      targetIso = d1Dates[0];
-    } else {
-      for (let i = sheetDates.length - 1; i >= 0; i--) {
-        const col = sheetDates[i].colIndex;
-        const sumBoxes = state.spkData.variants.reduce((acc, v) => acc + (v.quantitiesByCol[col] || 0), 0);
-        if (sumBoxes > 0) {
-          targetIso = sheetDates[i].isoDate;
-          break;
-        }
-      }
-    }
-  }
-
-  if (!targetIso && sheetDates.length > 0) {
-    targetIso = sheetDates[0].isoDate;
-  }
-
-  selectSpkByIsoDate(targetIso || '2026-11-09');
-}
-
-// Export ke CSV
-function exportCurrentTableToCsv() {
-  const rows = getFilteredAndSortedRows();
-  const headers = [
-    'No',
-    'Kode SAP',
-    'Bahan Baku',
-    'Satuan',
-    'Total Kebutuhan',
-    'Stok Produksi',
-    'Stok Gudang',
-    'Selisih',
-    'Bulky',
-    'Perlu ITR',
-    'Aktual',
-    'Status'
-  ];
-
-  const csvLines = [
-    `"KEBUTUHAN RMPM-PRODUKSI MAKASSAR","","","","","","","","","","",""`,
-    `"Tanggal SPK:","${state.selectedSpkIsoDate}","Stock PRD:","${document.getElementById('inputPrdDate').value}","Stock WRH:","${document.getElementById('inputWrhDate').value}","","","","","",""`,
+function exportCsv() {
+  const rows = getFilteredRows();
+  const activeVer = state.bomVersions.find((v) => Number(v.id) === state.activeBomVersionId);
+  const headers = ['No', 'Kode SAP', 'Bahan Baku', 'Satuan', 'Kebutuhan', 'Stock PRD', 'Stock WHS', 'Selisih', 'Bulky', 'Saran ITR', 'Final ITR', 'Status'];
+  const lines = [
+    `"AGRINESIA MAKASSAR - FINAL ITR RMPM","","","","","","","","","","",""`,
+    `"Tanggal SPK","${state.spkDate}","Versi BOM","${activeVer?.name || 'BOM 1'}","Stock PRD","${state.prdDate}","Stock WHS","${state.wrhDate}","","","",""`,
     headers.map((h) => `"${h}"`).join(','),
     ...rows.map((r, i) => {
-      const statusText = r.wrhShort ? 'Gudang Kurang' : r.needItr ? 'Perlu ITR' : 'Stok Aman';
-      return [
-        i + 1,
-        `"${r.kodeSap}"`,
-        `"${r.bahanBaku.replace(/"/g, '""')}"`,
-        `"${r.satuan}"`,
-        r.totalKebutuhan.toFixed(3),
-        r.stokProduksi.toFixed(2),
-        r.stokGudang.toFixed(2),
-        r.selisih.toFixed(2),
-        r.bulky,
-        r.perluItr,
-        `"${r.aktual || ''}"`,
-        `"${statusText}"`
-      ].join(',');
+      const st = r.wrhShort ? 'WHS Kurang' : r.needItr ? 'Perlu ITR' : 'Stok Aman';
+      return [i + 1, `"${r.kodeSap}"`, `"${r.bahanBaku}"`, `"${r.satuan}"`, r.totalKebutuhan.toFixed(3), r.stokProduksi.toFixed(2), r.stokGudang.toFixed(2), r.selisih.toFixed(2), r.bulky, r.perluItr, r.finalItr, `"${st}"`].join(',');
     })
   ];
-
-  const blob = new Blob([csvLines.join('\r\n')], { type: 'text/csv;charset=utf-8;' });
+  const blob = new Blob([lines.join('\r\n')], { type: 'text/csv;charset=utf-8;' });
   const url = URL.createObjectURL(blob);
   const a = document.createElement('a');
   a.href = url;
-  a.download = `ITR_RMPM_Makassar_${state.selectedSpkIsoDate || 'Export'}.csv`;
+  a.download = `Final_ITR_Agrinesia_${state.spkDate}.csv`;
   document.body.appendChild(a);
   a.click();
   document.body.removeChild(a);
   URL.revokeObjectURL(url);
 }
 
-function setSyncStatus(mode, text) {
-  const box = document.getElementById('syncStatus');
-  const txt = document.getElementById('syncText');
-  if (box) box.className = `sync-pill ${mode}`;
-  if (txt) txt.textContent = text;
+// =========================================================
+// 4. MODAL KELOLA MULTI-BOM (BOM 1, BOM 2, DST.)
+// =========================================================
+function showBomFeedback(msg, isError = false) {
+  const box = document.getElementById('bomFeedback');
+  if (!box) return;
+  box.textContent = msg;
+  box.className = `auth-feedback ${isError ? 'is-error' : 'is-success'}`;
+  box.classList.remove('hidden');
 }
 
-// Ambil BOM dari Cloudflare Worker / D1 Database (/api/bom), dengan fallback ke Google Sheets
-async function loadBomFromCloudflareOrSheet() {
-  try {
-    if (window.location.protocol.startsWith('http')) {
-      const resp = await fetch('/api/bom');
-      if (resp.ok) {
-        const data = await resp.json();
-        if (data.ok && Array.isArray(data.rows) && data.rows.length > 0) {
-          state.bomSource = data.d1Bound ? 'Cloudflare D1 Database' : 'Cloudflare Worker DB';
-          state.d1Bound = Boolean(data.d1Bound);
-          const btnLabel = document.getElementById('bomDbBtnLabel');
-          if (btnLabel) {
-            btnLabel.textContent = data.d1Bound
-              ? `BOM Cloudflare D1 (${data.rows.length})`
-              : `Database BOM (${data.rows.length})`;
-          }
-          return data.rows.map((r) => ({
-            id: r.id,
-            varianKue: String(r.varianKue || '').toUpperCase(),
-            bahanBaku: String(r.bahanBaku || '').toUpperCase(),
-            satuan: String(r.satuan || 'KG').toUpperCase(),
-            qtyPerBox: Number(r.qtyPerBox) || 0
-          }));
-        }
-      }
-    }
-  } catch (e) {
-    // Fallback ke Google Sheets jika dibuka dari file:// lokal
-  }
-
-  const bomTable = await fetchSheetGviz(MAIN_SPREADSHEET_ID, 'BOM');
-  const list = parseBomTable(bomTable);
-  state.bomSource = 'Google Sheets (Direct)';
-  state.d1Bound = false;
-  const btnLabel = document.getElementById('bomDbBtnLabel');
-  if (btnLabel) {
-    btnLabel.textContent = `Database BOM (${list.length})`;
-  }
-  return list.map((r, i) => ({ id: i + 1, ...r }));
-}
-
-// Render Tabel Modal Manajemen Database BOM (Cloudflare D1)
 function renderBomDbModalTable() {
   const variantFilter = document.getElementById('bomDbVariantFilter').value;
   const q = (document.getElementById('bomDbSearch').value || '').trim().toLowerCase();
-  const badge = document.getElementById('bomDbSourceBadge');
-  badge.textContent = `${state.bomSource || 'Cloudflare D1'} • ${state.bomList.length} Resep`;
+  const activeVer = state.bomVersions.find((v) => Number(v.id) === state.activeBomVersionId);
+  document.getElementById('bomDbSourceBadge').textContent = `${activeVer?.name || 'BOM 1'} | ${state.bomList.length} resep`;
 
   const filtered = state.bomList.filter((item) => {
     if (variantFilter !== 'ALL' && item.varianKue !== variantFilter) return false;
-    if (q && !item.bahanBaku.toLowerCase().includes(q) && !item.varianKue.toLowerCase().includes(q)) {
-      return false;
-    }
+    if (q && !item.bahanBaku.toLowerCase().includes(q) && !item.varianKue.toLowerCase().includes(q)) return false;
     return true;
   });
 
   const tbody = document.getElementById('bomDbTableBody');
   if (filtered.length === 0) {
-    tbody.innerHTML = `<tr><td colspan="6" class="empty-state">Tidak ada resep BOM yang cocok.</td></tr>`;
+    tbody.innerHTML = `<tr><td colspan="6" class="empty-state">Belum ada resep di versi BOM ini.</td></tr>`;
     return;
   }
 
@@ -1096,531 +891,93 @@ function renderBomDbModalTable() {
       <tr>
         <td>${idx + 1}</td>
         <td><strong>${b.varianKue}</strong></td>
-        <td><span class="sap-code sap-OTHER">${b.bahanBaku}</span></td>
+        <td><span class="sap-code">${b.bahanBaku}</span></td>
         <td>${b.satuan}</td>
         <td class="text-right">${formatNum(b.qtyPerBox, 6)}</td>
         <td class="text-right">
-          ${b.id && state.d1Bound
-          ? `<button type="button" class="btn btn-sm btn-ghost btn-del-bom" data-id="${b.id}">Hapus</button>`
-          : `<span style="color:#94a3b8;font-size:11px;">Aktif</span>`
-        }
+          <button type="button" class="btn btn-sm btn-ghost js-del-bom" data-id="${b.id}">Hapus</button>
         </td>
       </tr>
     `
     )
     .join('');
 
-  tbody.querySelectorAll('.btn-del-bom').forEach((btn) => {
+  tbody.querySelectorAll('.js-del-bom').forEach((btn) => {
     btn.addEventListener('click', async () => {
-      const id = btn.getAttribute('data-id');
-      if (!id) return;
+      const id = Number(btn.getAttribute('data-id'));
       try {
-        const resp = await fetch(`/api/bom?id=${encodeURIComponent(id)}`, { method: 'DELETE' });
-        const res = await resp.json();
-        if (res.ok) {
-          state.bomList = await loadBomFromCloudflareOrSheet();
+        if (state.d1Bound && window.location.protocol.startsWith('http')) {
+          const resp = await fetch(`/api/bom?id=${encodeURIComponent(id)}`, { method: 'DELETE' });
+          const data = await resp.json();
+          if (!data.ok) throw new Error(data.error || 'Gagal hapus');
+          await loadBomForVersion(state.activeBomVersionId);
+        } else {
+          state.bomList = state.bomList.filter((b) => Number(b.id) !== id);
+          const localMap = getLocalBomItemsMap();
+          localMap[state.activeBomVersionId] = state.bomList;
+          saveLocalBomItemsMap(localMap);
           recalculateAndRender();
-          renderBomDbModalTable();
         }
+        renderBomDbModalTable();
       } catch (err) {
-        alert('Gagal menghapus baris BOM: ' + err.message);
+        showBomFeedback(err.message, true);
       }
     });
   });
 }
 
 function openBomDbModal() {
-  const select = document.getElementById('bomDbVariantFilter');
-  const currentVal = select.value || 'ALL';
-  const uniqueVariants = [...new Set(state.bomList.map((b) => b.varianKue))].sort();
-  select.innerHTML = `<option value="ALL">Semua Varian Kue (${uniqueVariants.length})</option>`;
-  uniqueVariants.forEach((v) => {
+  document.getElementById('bomFeedback')?.classList.add('hidden');
+  renderBomVersionDropdowns();
+  document.getElementById('bomModalVersionSelect').value = String(state.activeBomVersionId);
+
+  const selectVar = document.getElementById('bomDbVariantFilter');
+  const uniqueVars = [...new Set(state.bomList.map((b) => b.varianKue))].sort();
+  selectVar.innerHTML = `<option value="ALL">Semua Varian Kue (${uniqueVars.length})</option>`;
+  uniqueVars.forEach((v) => {
     const opt = document.createElement('option');
     opt.value = v;
     opt.textContent = v;
-    select.appendChild(opt);
+    selectVar.appendChild(opt);
   });
-  select.value = uniqueVariants.includes(currentVal) ? currentVal : 'ALL';
 
   renderBomDbModalTable();
   document.getElementById('bomDbModal').classList.remove('hidden');
 }
 
-// Ambil jadwal SPK yang diinput via Web dari Cloudflare D1 (/api/spk) + localStorage fallback
-async function loadSpkSchedulesFromD1() {
-  let localSchedules = {};
+// =========================================================
+// 5. LOAD ALL FLOW
+// =========================================================
+async function loadAllData() {
   try {
-    const raw = localStorage.getItem('itr_mks_d1_spk_schedules');
-    if (raw) localSchedules = JSON.parse(raw);
-  } catch (e) {
-    localSchedules = {};
-  }
+    setSyncStatus('syncing', 'Menarik SPK, BOM, Stock PRD & WHS...');
+    state.spkDate = document.getElementById('inputSpkDate').value || '2026-12-09';
+    state.prdDate = document.getElementById('inputPrdDate').value || '2026-12-09';
+    state.wrhDate = document.getElementById('inputWrhDate').value || '2026-12-09';
 
-  try {
-    if (window.location.protocol.startsWith('http')) {
-      const resp = await fetch('/api/spk');
-      if (resp.ok) {
-        const data = await resp.json();
-        if (data.ok && data.schedules) {
-          state.d1SpkSchedules = { ...localSchedules, ...data.schedules };
-          return state.d1SpkSchedules;
-        }
-      }
-    }
-  } catch (e) {
-    // Fallback ke localStorage
-  }
-
-  state.d1SpkSchedules = localSchedules;
-  return state.d1SpkSchedules;
-}
-
-// Simpan jadwal SPK tanggal aktif ke Database Cloudflare D1 (/api/spk)
-async function saveCurrentSpkToD1() {
-  const isoDate = state.selectedSpkIsoDate;
-  if (!isoDate || !/^\d{4}-\d{2}-\d{2}$/.test(isoDate)) {
-    alert('Silakan pilih Tanggal SPK (YYYY-MM-DD) terlebih dahulu.');
-    return;
-  }
-
-  const btn = document.getElementById('btnSaveSpkD1');
-  const label = document.getElementById('btnSaveSpkLabel');
-  const origLabel = label ? label.textContent : 'Simpan SPK ke Database (D1)';
-  if (btn) btn.disabled = true;
-  if (label) label.textContent = 'Menyimpan ke D1...';
-
-  try {
-    const dayMap = {};
-    const items = state.spkData.variants.map((v) => {
-      const qty = getEffectiveSpkQtyForVariant(v.nameUpper);
-      dayMap[v.nameUpper] = qty;
-      return {
-        varianKue: v.nameUpper,
-        qtyBox: qty
-      };
-    });
-
-    if (!state.d1SpkSchedules) state.d1SpkSchedules = {};
-    state.d1SpkSchedules[isoDate] = dayMap;
-
-    try {
-      localStorage.setItem('itr_mks_d1_spk_schedules', JSON.stringify(state.d1SpkSchedules));
-    } catch (e) {
-      // ignore
-    }
-
-    if (window.location.protocol.startsWith('http')) {
-      const resp = await fetch('/api/spk', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ spkDate: isoDate, items })
-      });
-      const data = await resp.json();
-      if (!data.ok) {
-        throw new Error(data.error || 'Gagal menyimpan SPK ke Cloudflare D1');
-      }
-    }
-
-    state.simulatedSpkOverrides = {};
-    populateSpkDateDropdown(isoDate);
-    recalculateAndRender();
-
-    if (label) label.textContent = 'Tersimpan di D1';
-    setTimeout(() => {
-      if (label) label.textContent = origLabel;
-    }, 2200);
-  } catch (err) {
-    alert('Gagal menyimpan SPK: ' + err.message);
-    if (label) label.textContent = origLabel;
-  } finally {
-    if (btn) btn.disabled = false;
-  }
-}
-
-// Muat seluruh data utama dari Cloudflare D1 (BOM & SPK) & Google Sheets (Stok)
-async function loadAllSpreadsheetData(preserveDates = false) {
-  try {
-    setSyncStatus('syncing', 'Menyinkronkan Database Cloudflare D1 & Google Sheets...');
-
-    const [rmpmTable, bomList, spkTable, prdTable, wrhTable] = await Promise.all([
-      fetchSheetGviz(MAIN_SPREADSHEET_ID, 'KEBUTUHAN RMPM'),
-      loadBomFromCloudflareOrSheet(),
-      fetchSheetGviz(MAIN_SPREADSHEET_ID, state.selectedSpkSheet),
-      fetchSheetGviz(MAIN_SPREADSHEET_ID, 'Stock_Produksi'),
-      fetchSheetGviz(MAIN_SPREADSHEET_ID, 'Stok_Gudang'),
-      loadSpkSchedulesFromD1()
+    await Promise.all([loadMasterRmpmList(), loadBomVersions()]);
+    await loadBomForVersion(state.activeBomVersionId);
+    await Promise.all([
+      fetchSpkForDate(state.spkDate),
+      fetchPrdStockForDate(state.prdDate),
+      fetchWrhStockForDate(state.wrhDate)
     ]);
 
-    const parsedRmpm = parseKebutuhanRmpmTable(rmpmTable);
-    state.masterItems = parsedRmpm.items;
-    state.bomList = bomList;
-    state.spkData = parseSpkTable(spkTable);
-    state.prdStockMap = parseStockTable(prdTable);
-    state.wrhStockMap = parseStockTable(wrhTable);
-
-    // Pastikan seluruh varian kue dari BOM terdaftar di daftar input SPK
-    const existingVarSet = new Set(state.spkData.variants.map((v) => v.nameUpper));
-    const bomVarNames = [...new Set(state.bomList.map((b) => b.varianKue))];
-    bomVarNames.forEach((vName) => {
-      if (vName && vName !== '-' && !existingVarSet.has(vName)) {
-        state.spkData.variants.push({
-          name: vName,
-          nameUpper: vName,
-          quantitiesByCol: {}
-        });
-      }
-    });
-
-    if (!preserveDates) {
-      document.getElementById('inputPrdDate').value = parsedRmpm.defaultPrdDate;
-      document.getElementById('inputWrhDate').value = parsedRmpm.defaultWrhDate;
-      populateSpkDateDropdown(parsedRmpm.defaultSpkDate);
-    } else {
-      populateSpkDateDropdown(state.selectedSpkIsoDate);
-    }
-
-    recalculateAndRender();
-
-    const nowStr = new Date().toLocaleTimeString('id-ID', { hour: '2-digit', minute: '2-digit' });
-    setSyncStatus('online', `Terhubung (${state.bomSource}) • ${nowStr}`);
+    const t = new Date().toLocaleTimeString('id-ID', { hour: '2-digit', minute: '2-digit' });
+    setSyncStatus('online', `Sinkron ${t}`);
   } catch (err) {
     console.error(err);
-    setSyncStatus('error', `Gagal sinkronisasi: ${err.message}`);
-    const tbody = document.getElementById('rmpmTableBody');
-    if (tbody) {
-      tbody.innerHTML = `
-        <tr>
-          <td colspan="12" class="empty-state">
-            <div><strong>Gagal memuat data spreadsheet:</strong> ${err.message}</div>
-            <div class="state-actions">
-              <button type="button" id="btnRetryLoad" class="btn btn-sm btn-primary">Coba Muat Ulang</button>
-            </div>
-          </td>
-        </tr>
-      `;
-      document.getElementById('btnRetryLoad')?.addEventListener('click', () => {
-        loadAllSpreadsheetData(preserveDates);
-      });
-    }
+    setSyncStatus('error', `Gagal: ${err.message}`);
   }
 }
 
-// Inisialisasi Event Listeners
-function initEventListeners() {
-  loadActualOverrides();
-
-  document.getElementById('btnRefresh').addEventListener('click', () => {
-    loadAllSpreadsheetData(true);
-  });
-
-  // Ganti Sheet Periode SPK
-  document.getElementById('selectSpkSheet').addEventListener('change', async (e) => {
-    state.selectedSpkSheet = e.target.value;
-    state.simulatedSpkOverrides = {};
-    try {
-      setSyncStatus('syncing', `Memuat ${state.selectedSpkSheet}...`);
-      const spkTable = await fetchSheetGviz(MAIN_SPREADSHEET_ID, state.selectedSpkSheet);
-      state.spkData = parseSpkTable(spkTable);
-      populateSpkDateDropdown(null);
-      recalculateAndRender();
-      setSyncStatus('online', `Terhubung • Sheet: ${state.selectedSpkSheet}`);
-    } catch (err) {
-      setSyncStatus('error', `Gagal memuat sheet ${state.selectedSpkSheet}`);
-    }
-  });
-
-  // Pilih Tanggal SPK dari Dropdown
-  document.getElementById('selectSpkDate').addEventListener('change', (e) => {
-    const isoDate = e.target.value;
-    state.simulatedSpkOverrides = {};
-    selectSpkByIsoDate(isoDate);
-    recalculateAndRender();
-  });
-
-  // Pilih Tanggal SPK Bebas dari Date Picker
-  document.getElementById('inputSpkCustomDate').addEventListener('change', (e) => {
-    const isoDate = e.target.value;
-    if (!isoDate) return;
-    state.simulatedSpkOverrides = {};
-    selectSpkByIsoDate(isoDate);
-    recalculateAndRender();
-  });
-
-  // Tombol Simpan SPK ke Database Cloudflare D1
-  document.getElementById('btnSaveSpkD1').addEventListener('click', saveCurrentSpkToD1);
-
-  // Tombol Set 0 (Kosongkan semua varian untuk input baru)
-  document.getElementById('btnClearSpkZero').addEventListener('click', () => {
-    state.spkData.variants.forEach((v) => {
-      state.simulatedSpkOverrides[v.nameUpper] = 0;
-    });
-    recalculateAndRender();
-  });
-
-  // Ganti Tanggal SO Stock PRD
-  document.getElementById('inputPrdDate').addEventListener('change', (e) => {
-    const isoDate = e.target.value;
-    if (isoDate) {
-      tryFetchExternalPrdStockByDate(isoDate);
-    }
-  });
-
-  // Ganti Tanggal SO Stock WRH
-  document.getElementById('inputWrhDate').addEventListener('change', (e) => {
-    const isoDate = e.target.value;
-    const hintEl = document.getElementById('wrhStockHint');
-    hintEl.textContent = `Tanggal SO WRH: ${formatIsoToReadable(isoDate)} (via Stok_Gudang)`;
-    renderTable();
-  });
-
-  // Tombol Batal Edit / Hapus SPK D1 (Reset ke Sheet)
-  document.getElementById('btnResetSpkSim').addEventListener('click', async () => {
-    const hasSim = Object.keys(state.simulatedSpkOverrides).length > 0;
-    if (hasSim) {
-      state.simulatedSpkOverrides = {};
-      recalculateAndRender();
-      return;
-    }
-
-    const isoDate = state.selectedSpkIsoDate;
-    if (isoDate && state.d1SpkSchedules && state.d1SpkSchedules[isoDate]) {
-      delete state.d1SpkSchedules[isoDate];
-      try {
-        localStorage.setItem('itr_mks_d1_spk_schedules', JSON.stringify(state.d1SpkSchedules));
-      } catch (e) {
-        // ignore
-      }
-      if (window.location.protocol.startsWith('http')) {
-        try {
-          await fetch(`/api/spk?date=${encodeURIComponent(isoDate)}`, { method: 'DELETE' });
-        } catch (e) {
-          // ignore
-        }
-      }
-      populateSpkDateDropdown(isoDate);
-      recalculateAndRender();
-    }
-  });
-
-  document.getElementById('btnToggleSpk').addEventListener('click', (e) => {
-    state.spkPanelVisible = !state.spkPanelVisible;
-    const grid = document.getElementById('spkVariantsGrid');
-    grid.classList.toggle('hidden', !state.spkPanelVisible);
-    e.currentTarget.setAttribute('aria-expanded', String(state.spkPanelVisible));
-    e.currentTarget.textContent = state.spkPanelVisible ? 'Sembunyikan' : 'Tampilkan';
-  });
-
-  document.querySelectorAll('.filter-tab').forEach((tab) => {
-    tab.addEventListener('click', () => {
-      document.querySelectorAll('.filter-tab').forEach((t) => {
-        t.classList.remove('active');
-        t.setAttribute('aria-selected', 'false');
-      });
-      tab.classList.add('active');
-      tab.setAttribute('aria-selected', 'true');
-      state.activeFilter = tab.getAttribute('data-filter');
-      renderTable();
-    });
-  });
-
-  // Klik KPI Card untuk langsung memfilter tabel
-  document.getElementById('kpiCardNeedItr').addEventListener('click', () => {
-    document.querySelector('.filter-tab[data-filter="need_itr"]').click();
-  });
-  document.getElementById('kpiCardSafe').addEventListener('click', () => {
-    document.querySelector('.filter-tab[data-filter="safe"]').click();
-  });
-  document.getElementById('kpiCardWrhAlert').addEventListener('click', () => {
-    document.querySelector('.filter-tab[data-filter="wrh_short"]').click();
-  });
-
-  // Filter Kategori SAP
-  document.getElementById('categoryFilter').addEventListener('change', (e) => {
-    state.categoryFilter = e.target.value;
-    renderTable();
-  });
-
-  // Pencarian
-  document.getElementById('searchInput').addEventListener('input', (e) => {
-    state.searchQuery = e.target.value;
-    renderTable();
-  });
-
-  document.querySelectorAll('.data-table thead th.sortable').forEach((th) => {
-    const trigger = th.querySelector('.sort-btn') || th;
-    trigger.addEventListener('click', () => {
-      const field = th.getAttribute('data-sort');
-      if (state.sortField === field) {
-        state.sortAsc = !state.sortAsc;
-      } else {
-        state.sortField = field;
-        state.sortAsc = field === 'kodeSap' || field === 'bahanBaku';
-      }
-      document.querySelectorAll('.data-table thead th.sortable').forEach((el) => {
-        el.setAttribute('aria-sort', 'none');
-      });
-      th.setAttribute('aria-sort', state.sortAsc ? 'ascending' : 'descending');
-      renderTable();
-    });
-  });
-
-  document.getElementById('btnExportCsv').addEventListener('click', exportCurrentTableToCsv);
-  document.getElementById('btnPrintItr').addEventListener('click', () => {
-    window.print();
-  });
-
-  const closeBomModal = () => document.getElementById('bomModal').classList.add('hidden');
-  const closeBomDbModal = () => document.getElementById('bomDbModal').classList.add('hidden');
-
-  document.getElementById('btnCloseModal').addEventListener('click', closeBomModal);
-  document.getElementById('bomModal').addEventListener('click', (e) => {
-    if (e.target.id === 'bomModal') closeBomModal();
-  });
-
-  document.getElementById('btnOpenBomDb').addEventListener('click', openBomDbModal);
-  document.getElementById('btnCloseBomDbModal').addEventListener('click', closeBomDbModal);
-  document.getElementById('bomDbModal').addEventListener('click', (e) => {
-    if (e.target.id === 'bomDbModal') closeBomDbModal();
-  });
-
-  document.addEventListener('keydown', (e) => {
-    if (e.key !== 'Escape') return;
-    const bomModal = document.getElementById('bomModal');
-    const bomDbModal = document.getElementById('bomDbModal');
-    const masterModal = document.getElementById('masterAdminModal');
-    if (bomModal && !bomModal.classList.contains('hidden')) {
-      closeBomModal();
-    }
-    if (bomDbModal && !bomDbModal.classList.contains('hidden')) {
-      closeBomDbModal();
-      document.getElementById('btnOpenBomDb')?.focus();
-    }
-    if (masterModal && !masterModal.classList.contains('hidden')) {
-      masterModal.classList.add('hidden');
-      document.getElementById('btnOpenMasterAdmin')?.focus();
-    }
-  });
-  document.getElementById('bomDbVariantFilter').addEventListener('change', renderBomDbModalTable);
-  document.getElementById('bomDbSearch').addEventListener('input', renderBomDbModalTable);
-
-  // Tombol Tarik Ulang BOM dari Google Sheet ke Cloudflare D1
-  document.getElementById('btnSyncBomFromSheet').addEventListener('click', async (e) => {
-    const btn = e.currentTarget;
-    const origText = btn.innerHTML;
-    btn.disabled = true;
-    btn.textContent = 'Menarik BOM ke Cloudflare D1...';
-    try {
-      if (window.location.protocol.startsWith('http')) {
-        const resp = await fetch('/api/bom/sync', { method: 'POST' });
-        const data = await resp.json();
-        if (!data.ok) throw new Error(data.error || 'Gagal sinkronisasi BOM');
-        state.bomList = await loadBomFromCloudflareOrSheet();
-      } else {
-        const bomTable = await fetchSheetGviz(MAIN_SPREADSHEET_ID, 'BOM');
-        state.bomList = parseBomTable(bomTable).map((r, i) => ({ id: i + 1, ...r }));
-      }
-      recalculateAndRender();
-      openBomDbModal();
-    } catch (err) {
-      alert('Gagal menarik BOM: ' + err.message);
-    } finally {
-      btn.disabled = false;
-      btn.innerHTML = origText;
-    }
-  });
-
-  // Form Tambah Baris Resep BOM ke Cloudflare D1
-  document.getElementById('bomDbAddForm').addEventListener('submit', async (e) => {
-    e.preventDefault();
-    const varianKue = document.getElementById('newBomVariant').value.trim().toUpperCase();
-    const bahanBaku = document.getElementById('newBomMaterial').value.trim().toUpperCase();
-    const satuan = document.getElementById('newBomSatuan').value.trim().toUpperCase();
-    const qtyPerBox = parseFloat(document.getElementById('newBomQty').value);
-
-    if (!varianKue || !bahanBaku || isNaN(qtyPerBox) || qtyPerBox <= 0) return;
-
-    try {
-      const resp = await fetch('/api/bom', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ varianKue, bahanBaku, satuan, qtyPerBox })
-      });
-      const data = await resp.json();
-      if (!data.ok) throw new Error(data.error || 'Gagal menyimpan ke Cloudflare D1');
-
-      document.getElementById('newBomMaterial').value = '';
-      document.getElementById('newBomQty').value = '';
-      state.bomList = await loadBomFromCloudflareOrSheet();
-      recalculateAndRender();
-      openBomDbModal();
-    } catch (err) {
-      alert(err.message);
-    }
-  });
-  // Header quick search synced with table search
-  const topSearch = document.getElementById('topSearchInput');
-  const tableSearch = document.getElementById('searchInput');
-  if (topSearch && tableSearch) {
-    topSearch.addEventListener('input', (e) => {
-      state.searchQuery = e.target.value;
-      tableSearch.value = e.target.value;
-      renderTable();
-    });
-    tableSearch.addEventListener('input', (e) => {
-      topSearch.value = e.target.value;
-    });
-  }
-
-  document.getElementById('btnHeaderPrint')?.addEventListener('click', () => window.print());
-  document.getElementById('btnAnalyticsExport')?.addEventListener('click', exportCurrentTableToCsv);
-
-  document.querySelectorAll('.side-nav-item[href^="#"]').forEach((link) => {
-    link.addEventListener('click', () => {
-      document.querySelectorAll('.side-nav-item[href^="#"]').forEach((el) => el.classList.remove('active'));
-      link.classList.add('active');
-    });
-  });
-
-  document.getElementById('btnLogout')?.addEventListener('click', handleLogout);
-}
-
 // =========================================================
-// AUTENTIKASI PORTAL AGRINESIA (CLOUDFLARE D1 + FALLBACK)
+// 6. AUTHENTICATION & MASTER ADMIN CONTROL CENTER
 // =========================================================
-const AUTH_TOKEN_KEY = 'agrinesia_itr_auth_token';
-const AUTH_USER_KEY = 'agrinesia_itr_auth_user';
-const LOCAL_USERS_KEY = 'agrinesia_itr_local_users';
-const LOCAL_CONFIG_KEY = 'agrinesia_itr_app_config';
-
-const DEFAULT_CLIENT_CONFIG = {
-  portal: {
-    appTitle: 'Kebutuhan RMPM & Perhitungan ITR',
-    branchName: 'Unit Produksi Makassar',
-    allowSelfRegister: true
-  },
-  menus: [
-    { key: 'overview', label: 'Overview', enabled: true },
-    { key: 'params', label: 'Parameter', enabled: true },
-    { key: 'spk', label: 'Input SPK', enabled: true },
-    { key: 'table', label: 'Tabel ITR', enabled: true },
-    { key: 'bom_db', label: 'BOM (D1)', enabled: true },
-    { key: 'sync', label: 'Sinkron', enabled: true },
-    { key: 'sheet_link', label: 'Sheet Asli', enabled: true }
-  ],
-  rolePermissions: {
-    admin: { canEditSpk: true, canEditActual: true, canManageBom: true, canExportPrint: true },
-    staff: { canEditSpk: true, canEditActual: true, canManageBom: false, canExportPrint: true }
-  }
-};
-
-state.currentUser = null;
-state.appConfig = JSON.parse(JSON.stringify(DEFAULT_CLIENT_CONFIG));
-
 function getAuthHeaders() {
-  const token = localStorage.getItem(AUTH_TOKEN_KEY) || '';
   return {
     'Content-Type': 'application/json',
-    Authorization: `Bearer ${token}`
+    Authorization: `Bearer ${localStorage.getItem(AUTH_TOKEN_KEY) || ''}`
   };
 }
 
@@ -1638,67 +995,42 @@ function applyAppConfig() {
   const perms = getEffectivePermissions(user);
   const isMaster = user && user.role === 'master_admin';
 
-  // Portal branding & self-register toggle
-  const subtitle = document.getElementById('headerPortalSubtitle');
-  if (subtitle) {
-    subtitle.textContent = `${cfg.portal.branchName}: ${cfg.portal.appTitle}`;
-  }
+  const titleEl = document.getElementById('headerAppTitle');
+  const subEl = document.getElementById('headerPortalSubtitle');
+  if (titleEl) titleEl.textContent = cfg.portal.appTitle || DEFAULT_CLIENT_CONFIG.portal.appTitle;
+  if (subEl) subEl.textContent = cfg.portal.branchName || DEFAULT_CLIENT_CONFIG.portal.branchName;
+
   const allowReg = cfg.portal.allowSelfRegister !== false;
   document.getElementById('tabRegister')?.classList.toggle('hidden', !allowReg);
   document.getElementById('linkToRegister')?.closest('.auth-switch-hint')?.classList.toggle('hidden', !allowReg);
-  if (!allowReg && !document.getElementById('formRegister')?.classList.contains('hidden')) {
-    switchAuthTab('login');
-  }
 
-  // Sidebar dynamic menus (enabled + custom label)
   const menuMap = {};
-  (cfg.menus || []).forEach((m) => {
-    menuMap[m.key] = m;
-  });
-
-  document.querySelectorAll('.side-nav-item[data-menu-key]').forEach((el) => {
+  (cfg.menus || []).forEach((m) => (menuMap[m.key] = m));
+  document.querySelectorAll('[data-menu-key]').forEach((el) => {
     const key = el.getAttribute('data-menu-key');
     const item = menuMap[key];
     if (!item) return;
-
     let visible = item.enabled !== false;
     if (key === 'bom_db' && !perms.canManageBom) visible = false;
     el.classList.toggle('hidden', !visible);
-
     const lbl = el.querySelector('.menu-label');
-    if (lbl && item.label) {
-      lbl.textContent = item.label;
-    }
+    if (lbl && item.label) lbl.textContent = item.label;
   });
 
-  // Master Admin button visibility
   document.getElementById('btnOpenMasterAdmin')?.classList.toggle('hidden', !isMaster);
-
-  // Enforce role permissions on UI controls
+  document.getElementById('btnManageBomInline')?.classList.toggle('hidden', !perms.canManageBom);
   document.getElementById('btnSaveSpkD1')?.classList.toggle('hidden', !perms.canEditSpk);
-  document.getElementById('btnClearSpkZero')?.classList.toggle('hidden', !perms.canEditSpk);
-  document.querySelectorAll('.spk-variant-input').forEach((inp) => {
-    inp.disabled = !perms.canEditSpk;
-  });
-
+  document.querySelectorAll('.spk-variant-input').forEach((inp) => (inp.disabled = !perms.canEditSpk));
+  document.querySelectorAll('.final-itr-input').forEach((inp) => (inp.disabled = !perms.canEditActual));
   document.getElementById('btnExportCsv')?.classList.toggle('hidden', !perms.canExportPrint);
   document.getElementById('btnPrintItr')?.classList.toggle('hidden', !perms.canExportPrint);
-  document.getElementById('btnHeaderPrint')?.classList.toggle('hidden', !perms.canExportPrint);
-  document.getElementById('btnAnalyticsExport')?.classList.toggle('hidden', !perms.canExportPrint);
-
-  document.querySelectorAll('.actual-input').forEach((inp) => {
-    inp.disabled = !perms.canEditActual;
-  });
 }
 
 async function loadAppConfig() {
   try {
-    const rawLocal = localStorage.getItem(LOCAL_CONFIG_KEY);
-    if (rawLocal) {
-      state.appConfig = JSON.parse(rawLocal);
-    }
+    const raw = localStorage.getItem(LOCAL_CONFIG_KEY);
+    if (raw) state.appConfig = JSON.parse(raw);
   } catch (e) {}
-
   try {
     if (window.location.protocol.startsWith('http')) {
       const resp = await fetch('/api/config');
@@ -1706,420 +1038,12 @@ async function loadAppConfig() {
         const data = await resp.json();
         if (data.ok && data.config) {
           state.appConfig = data.config;
-          try {
-            localStorage.setItem(LOCAL_CONFIG_KEY, JSON.stringify(data.config));
-          } catch (e) {}
+          localStorage.setItem(LOCAL_CONFIG_KEY, JSON.stringify(data.config));
         }
       }
     }
   } catch (e) {}
-
   applyAppConfig();
-}
-
-function showAdminFeedback(msg, isError = false) {
-  const box = document.getElementById('adminFeedback');
-  if (!box) return;
-  box.textContent = msg;
-  box.className = `auth-feedback ${isError ? 'is-error' : 'is-success'}`;
-  box.classList.remove('hidden');
-}
-
-function clearAdminFeedback() {
-  document.getElementById('adminFeedback')?.classList.add('hidden');
-}
-
-function switchAdminTab(tabName) {
-  document.querySelectorAll('.admin-tab').forEach((btn) => {
-    const active = btn.getAttribute('data-admin-tab') === tabName;
-    btn.classList.toggle('active', active);
-    btn.setAttribute('aria-selected', String(active));
-  });
-  document.getElementById('adminPaneUsers')?.classList.toggle('hidden', tabName !== 'users');
-  document.getElementById('adminPaneMenus')?.classList.toggle('hidden', tabName !== 'menus');
-  document.getElementById('adminPanePermissions')?.classList.toggle('hidden', tabName !== 'permissions');
-  clearAdminFeedback();
-}
-
-async function fetchAdminUsersList() {
-  const token = localStorage.getItem(AUTH_TOKEN_KEY) || '';
-  if (window.location.protocol.startsWith('http') && !token.startsWith('local_')) {
-    const resp = await fetch('/api/admin/users', { headers: getAuthHeaders() });
-    if (resp.status !== 503) {
-      const data = await resp.json();
-      if (!data.ok) throw new Error(data.error || 'Gagal memuat pengguna');
-      return data.users || [];
-    }
-  }
-  return getLocalUsers();
-}
-
-async function renderAdminUsersTable() {
-  const tbody = document.getElementById('adminUsersTableBody');
-  if (!tbody) return;
-  tbody.innerHTML = `<tr><td colspan="5" class="empty-state">Memuat daftar pengguna...</td></tr>`;
-
-  try {
-    const users = await fetchAdminUsersList();
-    if (users.length === 0) {
-      tbody.innerHTML = `<tr><td colspan="5" class="empty-state">Belum ada pengguna terdaftar.</td></tr>`;
-      return;
-    }
-
-    tbody.innerHTML = users
-      .map((u) => {
-        const isSelf = state.currentUser && Number(u.id) === Number(state.currentUser.id);
-        const role = u.role || 'staff';
-        const status = u.status || 'active';
-        return `
-          <tr data-user-id="${u.id}">
-            <td>
-              <strong>${u.fullName}</strong>
-              <span class="admin-user-email">${u.email}</span>
-            </td>
-            <td>
-              <input type="text" class="form-control form-control-sm js-u-dept" value="${u.department || 'Produksi'}" aria-label="Divisi ${u.fullName}" />
-            </td>
-            <td>
-              <select class="form-control form-control-sm js-u-role" aria-label="Role ${u.fullName}" ${isSelf ? 'disabled' : ''}>
-                <option value="master_admin" ${role === 'master_admin' ? 'selected' : ''}>Master Admin</option>
-                <option value="admin" ${role === 'admin' ? 'selected' : ''}>Admin</option>
-                <option value="staff" ${role === 'staff' ? 'selected' : ''}>Staff</option>
-              </select>
-            </td>
-            <td>
-              <select class="form-control form-control-sm js-u-status" aria-label="Status ${u.fullName}" ${isSelf ? 'disabled' : ''}>
-                <option value="active" ${status === 'active' ? 'selected' : ''}>Aktif</option>
-                <option value="suspended" ${status === 'suspended' ? 'selected' : ''}>Nonaktif</option>
-              </select>
-            </td>
-            <td class="text-right">
-              <div class="admin-inline-actions">
-                <button type="button" class="btn btn-sm btn-outline js-u-save" data-id="${u.id}">Simpan</button>
-                ${
-                  isSelf
-                    ? ''
-                    : `<button type="button" class="btn btn-sm btn-ghost js-u-del" data-id="${u.id}">Hapus</button>`
-                }
-              </div>
-            </td>
-          </tr>
-        `;
-      })
-      .join('');
-
-    tbody.querySelectorAll('.js-u-save').forEach((btn) => {
-      btn.addEventListener('click', async () => {
-        const id = Number(btn.getAttribute('data-id'));
-        const tr = btn.closest('tr');
-        const department = tr.querySelector('.js-u-dept').value.trim();
-        const role = tr.querySelector('.js-u-role').value;
-        const status = tr.querySelector('.js-u-status').value;
-
-        try {
-          const token = localStorage.getItem(AUTH_TOKEN_KEY) || '';
-          if (window.location.protocol.startsWith('http') && !token.startsWith('local_')) {
-            const resp = await fetch('/api/admin/users', {
-              method: 'POST',
-              headers: getAuthHeaders(),
-              body: JSON.stringify({ id, department, role, status })
-            });
-            if (resp.status !== 503) {
-              const data = await resp.json();
-              if (!data.ok) throw new Error(data.error || 'Gagal memperbarui user');
-              showAdminFeedback('Hak akses pengguna berhasil diperbarui di Cloudflare D1.');
-              return;
-            }
-          }
-          const list = getLocalUsers().map((u) =>
-            Number(u.id) === id ? { ...u, department, role, status } : u
-          );
-          saveLocalUsers(list);
-          showAdminFeedback('Hak akses pengguna berhasil diperbarui.');
-        } catch (err) {
-          showAdminFeedback(err.message, true);
-        }
-      });
-    });
-
-    tbody.querySelectorAll('.js-u-del').forEach((btn) => {
-      btn.addEventListener('click', async () => {
-        const id = Number(btn.getAttribute('data-id'));
-        try {
-          const token = localStorage.getItem(AUTH_TOKEN_KEY) || '';
-          if (window.location.protocol.startsWith('http') && !token.startsWith('local_')) {
-            const resp = await fetch(`/api/admin/users?id=${encodeURIComponent(id)}`, {
-              method: 'DELETE',
-              headers: getAuthHeaders()
-            });
-            if (resp.status !== 503) {
-              const data = await resp.json();
-              if (!data.ok) throw new Error(data.error || 'Gagal menghapus user');
-              showAdminFeedback('Pengguna berhasil dihapus.');
-              renderAdminUsersTable();
-              return;
-            }
-          }
-          const list = getLocalUsers().filter((u) => Number(u.id) !== id);
-          saveLocalUsers(list);
-          showAdminFeedback('Pengguna berhasil dihapus.');
-          renderAdminUsersTable();
-        } catch (err) {
-          showAdminFeedback(err.message, true);
-        }
-      });
-    });
-  } catch (err) {
-    tbody.innerHTML = `<tr><td colspan="5" class="empty-state">${err.message}</td></tr>`;
-  }
-}
-
-function renderAdminMenusEditor() {
-  const container = document.getElementById('adminMenuList');
-  if (!container) return;
-  const menus = state.appConfig.menus || DEFAULT_CLIENT_CONFIG.menus;
-
-  container.innerHTML = menus
-    .map(
-      (m) => `
-      <div class="admin-menu-row" data-menu-edit="${m.key}">
-        <input type="checkbox" class="js-menu-enabled" id="chkMenu_${m.key}" ${m.enabled !== false ? 'checked' : ''} />
-        <label for="chkMenu_${m.key}" class="sr-only">Aktifkan menu ${m.label}</label>
-        <input type="text" class="form-control form-control-sm js-menu-label" value="${m.label}" aria-label="Label menu ${m.key}" />
-      </div>
-    `
-    )
-    .join('');
-}
-
-function renderAdminPermissionsEditor() {
-  const perms = state.appConfig.rolePermissions || DEFAULT_CLIENT_CONFIG.rolePermissions;
-  const portal = state.appConfig.portal || DEFAULT_CLIENT_CONFIG.portal;
-
-  document.getElementById('permAdminSpk').checked = Boolean(perms.admin?.canEditSpk);
-  document.getElementById('permAdminActual').checked = Boolean(perms.admin?.canEditActual);
-  document.getElementById('permAdminBom').checked = Boolean(perms.admin?.canManageBom);
-  document.getElementById('permAdminExport').checked = Boolean(perms.admin?.canExportPrint);
-
-  document.getElementById('permStaffSpk').checked = Boolean(perms.staff?.canEditSpk);
-  document.getElementById('permStaffActual').checked = Boolean(perms.staff?.canEditActual);
-  document.getElementById('permStaffBom').checked = Boolean(perms.staff?.canManageBom);
-  document.getElementById('permStaffExport').checked = Boolean(perms.staff?.canExportPrint);
-
-  document.getElementById('cfgAppTitle').value = portal.appTitle || '';
-  document.getElementById('cfgBranchName').value = portal.branchName || '';
-  document.getElementById('cfgAllowRegister').checked = portal.allowSelfRegister !== false;
-}
-
-async function persistAppConfig(nextConfig, successMsg) {
-  state.appConfig = nextConfig;
-  try {
-    localStorage.setItem(LOCAL_CONFIG_KEY, JSON.stringify(nextConfig));
-  } catch (e) {}
-
-  const token = localStorage.getItem(AUTH_TOKEN_KEY) || '';
-  if (window.location.protocol.startsWith('http') && !token.startsWith('local_')) {
-    const resp = await fetch('/api/admin/config', {
-      method: 'POST',
-      headers: getAuthHeaders(),
-      body: JSON.stringify(nextConfig)
-    });
-    if (resp.status !== 503) {
-      const data = await resp.json();
-      if (!data.ok) throw new Error(data.error || 'Gagal menyimpan pengaturan ke D1');
-    }
-  }
-
-  applyAppConfig();
-  showAdminFeedback(successMsg);
-}
-
-function openMasterAdminModal() {
-  if (!state.currentUser || state.currentUser.role !== 'master_admin') return;
-  switchAdminTab('users');
-  renderAdminUsersTable();
-  renderAdminMenusEditor();
-  renderAdminPermissionsEditor();
-  document.getElementById('masterAdminModal')?.classList.remove('hidden');
-}
-
-function initMasterAdminEvents() {
-  document.getElementById('btnOpenMasterAdmin')?.addEventListener('click', openMasterAdminModal);
-  document.getElementById('btnCloseMasterAdmin')?.addEventListener('click', () => {
-    document.getElementById('masterAdminModal')?.classList.add('hidden');
-  });
-  document.getElementById('masterAdminModal')?.addEventListener('click', (e) => {
-    if (e.target.id === 'masterAdminModal') {
-      document.getElementById('masterAdminModal')?.classList.add('hidden');
-    }
-  });
-
-  document.querySelectorAll('.admin-tab').forEach((btn) => {
-    btn.addEventListener('click', () => switchAdminTab(btn.getAttribute('data-admin-tab')));
-  });
-
-  document.getElementById('adminAddUserForm')?.addEventListener('submit', async (e) => {
-    e.preventDefault();
-    clearAdminFeedback();
-    const fullName = document.getElementById('adminNewName').value.trim();
-    const email = document.getElementById('adminNewEmail').value.trim().toLowerCase();
-    const department = document.getElementById('adminNewDept').value;
-    const role = document.getElementById('adminNewRole').value;
-    const password = document.getElementById('adminNewPass').value;
-
-    try {
-      const token = localStorage.getItem(AUTH_TOKEN_KEY) || '';
-      if (window.location.protocol.startsWith('http') && !token.startsWith('local_')) {
-        const resp = await fetch('/api/admin/users', {
-          method: 'POST',
-          headers: getAuthHeaders(),
-          body: JSON.stringify({ fullName, email, department, role, password })
-        });
-        if (resp.status !== 503) {
-          const data = await resp.json();
-          if (!data.ok) throw new Error(data.error || 'Gagal menambah pengguna');
-          e.target.reset();
-          showAdminFeedback(`Pengguna ${fullName} berhasil ditambahkan.`);
-          renderAdminUsersTable();
-          return;
-        }
-      }
-      const list = getLocalUsers();
-      if (list.some((u) => u.email === email)) throw new Error('Email sudah terdaftar.');
-      list.push({ id: Date.now(), fullName, email, department, role, status: 'active', password });
-      saveLocalUsers(list);
-      e.target.reset();
-      showAdminFeedback(`Pengguna ${fullName} berhasil ditambahkan.`);
-      renderAdminUsersTable();
-    } catch (err) {
-      showAdminFeedback(err.message, true);
-    }
-  });
-
-  document.getElementById('btnSaveMenuConfig')?.addEventListener('click', async () => {
-    clearAdminFeedback();
-    try {
-      const menus = Array.from(document.querySelectorAll('.admin-menu-row')).map((row) => ({
-        key: row.getAttribute('data-menu-edit'),
-        enabled: row.querySelector('.js-menu-enabled').checked,
-        label: row.querySelector('.js-menu-label').value.trim() || row.getAttribute('data-menu-edit')
-      }));
-      await persistAppConfig({ ...state.appConfig, menus }, 'Konfigurasi menu sidebar berhasil disimpan.');
-    } catch (err) {
-      showAdminFeedback(err.message, true);
-    }
-  });
-
-  document.getElementById('btnSavePermConfig')?.addEventListener('click', async () => {
-    clearAdminFeedback();
-    try {
-      const nextConfig = {
-        ...state.appConfig,
-        rolePermissions: {
-          admin: {
-            canEditSpk: document.getElementById('permAdminSpk').checked,
-            canEditActual: document.getElementById('permAdminActual').checked,
-            canManageBom: document.getElementById('permAdminBom').checked,
-            canExportPrint: document.getElementById('permAdminExport').checked
-          },
-          staff: {
-            canEditSpk: document.getElementById('permStaffSpk').checked,
-            canEditActual: document.getElementById('permStaffActual').checked,
-            canManageBom: document.getElementById('permStaffBom').checked,
-            canExportPrint: document.getElementById('permStaffExport').checked
-          }
-        },
-        portal: {
-          appTitle: document.getElementById('cfgAppTitle').value.trim() || DEFAULT_CLIENT_CONFIG.portal.appTitle,
-          branchName: document.getElementById('cfgBranchName').value.trim() || DEFAULT_CLIENT_CONFIG.portal.branchName,
-          allowSelfRegister: document.getElementById('cfgAllowRegister').checked
-        }
-      };
-      await persistAppConfig(nextConfig, 'Hak akses role dan pengaturan portal berhasil disimpan.');
-    } catch (err) {
-      showAdminFeedback(err.message, true);
-    }
-  });
-}
-
-function showAuthFeedback(message, isError = true) {
-  const box = document.getElementById('authFeedback');
-  if (!box) return;
-  box.textContent = message;
-  box.className = `auth-feedback ${isError ? 'is-error' : 'is-success'}`;
-  box.classList.remove('hidden');
-}
-
-function clearAuthFeedback() {
-  const box = document.getElementById('authFeedback');
-  if (box) box.classList.add('hidden');
-}
-
-function switchAuthTab(mode) {
-  const isLogin = mode === 'login';
-  document.getElementById('tabLogin').classList.toggle('active', isLogin);
-  document.getElementById('tabLogin').setAttribute('aria-selected', String(isLogin));
-  document.getElementById('tabRegister').classList.toggle('active', !isLogin);
-  document.getElementById('tabRegister').setAttribute('aria-selected', String(!isLogin));
-  document.getElementById('formLogin').classList.toggle('hidden', !isLogin);
-  document.getElementById('formRegister').classList.toggle('hidden', isLogin);
-  clearAuthFeedback();
-}
-
-function getInitials(fullName) {
-  const parts = String(fullName || 'AG').trim().split(/\s+/).filter(Boolean);
-  if (parts.length === 0) return 'AG';
-  if (parts.length === 1) return parts[0].slice(0, 2).toUpperCase();
-  return (parts[0][0] + parts[parts.length - 1][0]).toUpperCase();
-}
-
-let dashboardInitialized = false;
-function enterDashboard(user) {
-  state.currentUser = user;
-  const firstName = String(user.fullName || 'Tim Produksi').trim().split(/\s+/)[0];
-  const roleLabel =
-    user.role === 'master_admin'
-      ? 'Master Admin'
-      : user.role === 'admin'
-        ? 'Admin'
-        : user.department || 'Staff';
-  document.getElementById('userGreeting').textContent = `Halo, ${firstName}!`;
-  document.getElementById('userDisplayName').textContent = user.fullName || 'Pengguna';
-  document.getElementById('userDisplayDept').textContent = roleLabel;
-  document.getElementById('userAvatarInitials').textContent = getInitials(user.fullName);
-
-  document.getElementById('authPortal').classList.add('hidden');
-  document.getElementById('appShell').classList.remove('hidden');
-
-  applyAppConfig();
-
-  if (!dashboardInitialized) {
-    dashboardInitialized = true;
-    loadAllSpreadsheetData(false);
-  }
-}
-
-function showAuthPortal() {
-  document.getElementById('appShell').classList.add('hidden');
-  document.getElementById('authPortal').classList.remove('hidden');
-}
-
-async function handleLogout() {
-  const token = localStorage.getItem(AUTH_TOKEN_KEY);
-  localStorage.removeItem(AUTH_TOKEN_KEY);
-  localStorage.removeItem(AUTH_USER_KEY);
-  if (token && window.location.protocol.startsWith('http')) {
-    try {
-      await fetch('/api/auth/logout', {
-        method: 'POST',
-        headers: { Authorization: `Bearer ${token}` }
-      });
-    } catch (e) {
-      // ignore network error on logout
-    }
-  }
-  showAuthPortal();
-  switchAuthTab('login');
 }
 
 function getLocalUsers() {
@@ -2143,178 +1067,603 @@ function getLocalUsers() {
   }
 }
 
-function saveLocalUsers(users) {
+function saveLocalUsers(list) {
   try {
-    localStorage.setItem(LOCAL_USERS_KEY, JSON.stringify(users));
-  } catch (e) {
-    // ignore storage errors
+    localStorage.setItem(LOCAL_USERS_KEY, JSON.stringify(list));
+  } catch (e) {}
+}
+
+function showAuthFeedback(msg, isError = true) {
+  const box = document.getElementById('authFeedback');
+  if (!box) return;
+  box.textContent = msg;
+  box.className = `auth-feedback ${isError ? 'is-error' : 'is-success'}`;
+  box.classList.remove('hidden');
+}
+
+function switchAuthTab(mode) {
+  const isLogin = mode === 'login';
+  document.getElementById('tabLogin').classList.toggle('active', isLogin);
+  document.getElementById('tabLogin').setAttribute('aria-selected', String(isLogin));
+  document.getElementById('tabRegister').classList.toggle('active', !isLogin);
+  document.getElementById('tabRegister').setAttribute('aria-selected', String(!isLogin));
+  document.getElementById('formLogin').classList.toggle('hidden', !isLogin);
+  document.getElementById('formRegister').classList.toggle('hidden', isLogin);
+  document.getElementById('authFeedback')?.classList.add('hidden');
+}
+
+let appLoadedOnce = false;
+function enterDashboard(user) {
+  state.currentUser = user;
+  const parts = String(user.fullName || 'AG').trim().split(/\s+/);
+  const initials = parts.length > 1 ? (parts[0][0] + parts[parts.length - 1][0]).toUpperCase() : parts[0].slice(0, 2).toUpperCase();
+  document.getElementById('userAvatarInitials').textContent = initials;
+  document.getElementById('userDisplayName').textContent = user.fullName || 'Pengguna';
+  document.getElementById('userDisplayDept').textContent =
+    user.role === 'master_admin' ? 'Master Admin' : user.role === 'admin' ? 'Admin' : user.department || 'Staff';
+
+  document.getElementById('authPortal').classList.add('hidden');
+  document.getElementById('appShell').classList.remove('hidden');
+  applyAppConfig();
+
+  if (!appLoadedOnce) {
+    appLoadedOnce = true;
+    loadAllData();
   }
 }
 
-function initAuthPortal() {
+async function handleLogout() {
+  const token = localStorage.getItem(AUTH_TOKEN_KEY);
+  localStorage.removeItem(AUTH_TOKEN_KEY);
+  localStorage.removeItem(AUTH_USER_KEY);
+  if (token && window.location.protocol.startsWith('http')) {
+    fetch('/api/auth/logout', { method: 'POST', headers: { Authorization: `Bearer ${token}` } }).catch(() => {});
+  }
+  document.getElementById('appShell').classList.add('hidden');
+  document.getElementById('authPortal').classList.remove('hidden');
+  switchAuthTab('login');
+}
+
+function showAdminFeedback(msg, isError = false) {
+  const box = document.getElementById('adminFeedback');
+  if (!box) return;
+  box.textContent = msg;
+  box.className = `auth-feedback ${isError ? 'is-error' : 'is-success'}`;
+  box.classList.remove('hidden');
+}
+
+async function renderAdminUsersTable() {
+  const tbody = document.getElementById('adminUsersTableBody');
+  let users = getLocalUsers();
+  const token = localStorage.getItem(AUTH_TOKEN_KEY) || '';
+  if (window.location.protocol.startsWith('http') && !token.startsWith('local_')) {
+    try {
+      const resp = await fetch('/api/admin/users', { headers: getAuthHeaders() });
+      if (resp.status !== 503) {
+        const data = await resp.json();
+        if (data.ok) users = data.users || [];
+      }
+    } catch (e) {}
+  }
+
+  tbody.innerHTML = users
+    .map((u) => {
+      const isSelf = state.currentUser && Number(u.id) === Number(state.currentUser.id);
+      return `
+        <tr data-uid="${u.id}">
+          <td><strong>${u.fullName}</strong><span class="admin-user-email">${u.email}</span></td>
+          <td><input type="text" class="form-control form-control-sm js-u-dept" value="${u.department || 'Produksi'}" /></td>
+          <td>
+            <select class="form-control form-control-sm js-u-role" ${isSelf ? 'disabled' : ''}>
+              <option value="master_admin" ${u.role === 'master_admin' ? 'selected' : ''}>Master Admin</option>
+              <option value="admin" ${u.role === 'admin' ? 'selected' : ''}>Admin</option>
+              <option value="staff" ${u.role === 'staff' ? 'selected' : ''}>Staff</option>
+            </select>
+          </td>
+          <td>
+            <select class="form-control form-control-sm js-u-status" ${isSelf ? 'disabled' : ''}>
+              <option value="active" ${u.status !== 'suspended' ? 'selected' : ''}>Aktif</option>
+              <option value="suspended" ${u.status === 'suspended' ? 'selected' : ''}>Nonaktif</option>
+            </select>
+          </td>
+          <td class="text-right">
+            <div class="admin-inline-actions">
+              <button type="button" class="btn btn-sm btn-outline js-u-save" data-id="${u.id}">Simpan</button>
+              ${isSelf ? '' : `<button type="button" class="btn btn-sm btn-ghost js-u-del" data-id="${u.id}">Hapus</button>`}
+            </div>
+          </td>
+        </tr>
+      `;
+    })
+    .join('');
+
+  tbody.querySelectorAll('.js-u-save').forEach((btn) => {
+    btn.addEventListener('click', async () => {
+      const id = Number(btn.getAttribute('data-id'));
+      const tr = btn.closest('tr');
+      const department = tr.querySelector('.js-u-dept').value.trim();
+      const role = tr.querySelector('.js-u-role').value;
+      const status = tr.querySelector('.js-u-status').value;
+      try {
+        if (window.location.protocol.startsWith('http') && !token.startsWith('local_')) {
+          const resp = await fetch('/api/admin/users', { method: 'POST', headers: getAuthHeaders(), body: JSON.stringify({ id, department, role, status }) });
+          if (resp.status !== 503) {
+            const d = await resp.json();
+            if (!d.ok) throw new Error(d.error);
+            showAdminFeedback('Pengguna berhasil diperbarui.');
+            return;
+          }
+        }
+        saveLocalUsers(getLocalUsers().map((u) => (Number(u.id) === id ? { ...u, department, role, status } : u)));
+        showAdminFeedback('Pengguna berhasil diperbarui.');
+      } catch (err) {
+        showAdminFeedback(err.message, true);
+      }
+    });
+  });
+
+  tbody.querySelectorAll('.js-u-del').forEach((btn) => {
+    btn.addEventListener('click', async () => {
+      const id = Number(btn.getAttribute('data-id'));
+      try {
+        if (window.location.protocol.startsWith('http') && !token.startsWith('local_')) {
+          const resp = await fetch(`/api/admin/users?id=${id}`, { method: 'DELETE', headers: getAuthHeaders() });
+          if (resp.status !== 503) {
+            const d = await resp.json();
+            if (!d.ok) throw new Error(d.error);
+            showAdminFeedback('Pengguna dihapus.');
+            renderAdminUsersTable();
+            return;
+          }
+        }
+        saveLocalUsers(getLocalUsers().filter((u) => Number(u.id) !== id));
+        showAdminFeedback('Pengguna dihapus.');
+        renderAdminUsersTable();
+      } catch (err) {
+        showAdminFeedback(err.message, true);
+      }
+    });
+  });
+}
+
+function openMasterAdminModal() {
+  if (!state.currentUser || state.currentUser.role !== 'master_admin') return;
+  document.getElementById('adminFeedback')?.classList.add('hidden');
+  document.querySelectorAll('.admin-tab').forEach((b) => b.classList.toggle('active', b.getAttribute('data-admin-tab') === 'users'));
+  document.getElementById('adminPaneUsers').classList.remove('hidden');
+  document.getElementById('adminPaneMenus').classList.add('hidden');
+  document.getElementById('adminPanePermissions').classList.add('hidden');
+
+  renderAdminUsersTable();
+
+  const menuContainer = document.getElementById('adminMenuList');
+  menuContainer.innerHTML = (state.appConfig.menus || DEFAULT_CLIENT_CONFIG.menus)
+    .map(
+      (m) => `
+      <div class="admin-menu-row" data-menu-edit="${m.key}">
+        <input type="checkbox" class="js-menu-enabled" ${m.enabled !== false ? 'checked' : ''} />
+        <input type="text" class="form-control form-control-sm js-menu-label" value="${m.label}" />
+      </div>
+    `
+    )
+    .join('');
+
+  const p = state.appConfig.rolePermissions || DEFAULT_CLIENT_CONFIG.rolePermissions;
+  document.getElementById('permAdminSpk').checked = Boolean(p.admin?.canEditSpk);
+  document.getElementById('permAdminActual').checked = Boolean(p.admin?.canEditActual);
+  document.getElementById('permAdminBom').checked = Boolean(p.admin?.canManageBom);
+  document.getElementById('permAdminExport').checked = Boolean(p.admin?.canExportPrint);
+  document.getElementById('permStaffSpk').checked = Boolean(p.staff?.canEditSpk);
+  document.getElementById('permStaffActual').checked = Boolean(p.staff?.canEditActual);
+  document.getElementById('permStaffBom').checked = Boolean(p.staff?.canManageBom);
+  document.getElementById('permStaffExport').checked = Boolean(p.staff?.canExportPrint);
+  document.getElementById('cfgAppTitle').value = state.appConfig.portal?.appTitle || '';
+  document.getElementById('cfgBranchName').value = state.appConfig.portal?.branchName || '';
+  document.getElementById('cfgAllowRegister').checked = state.appConfig.portal?.allowSelfRegister !== false;
+
+  document.getElementById('masterAdminModal').classList.remove('hidden');
+}
+
+async function persistAppConfig(nextConfig, msg) {
+  state.appConfig = nextConfig;
+  localStorage.setItem(LOCAL_CONFIG_KEY, JSON.stringify(nextConfig));
+  const token = localStorage.getItem(AUTH_TOKEN_KEY) || '';
+  if (window.location.protocol.startsWith('http') && !token.startsWith('local_')) {
+    const resp = await fetch('/api/admin/config', { method: 'POST', headers: getAuthHeaders(), body: JSON.stringify(nextConfig) });
+    if (resp.status !== 503) {
+      const d = await resp.json();
+      if (!d.ok) throw new Error(d.error || 'Gagal simpan config');
+    }
+  }
+  applyAppConfig();
+  showAdminFeedback(msg);
+}
+
+// =========================================================
+// 7. EVENT LISTENERS
+// =========================================================
+function initEvents() {
+  loadFinalOverrides();
+
+  // Auth tabs & forms
   document.getElementById('tabLogin')?.addEventListener('click', () => switchAuthTab('login'));
   document.getElementById('tabRegister')?.addEventListener('click', () => switchAuthTab('register'));
   document.getElementById('linkToRegister')?.addEventListener('click', () => switchAuthTab('register'));
   document.getElementById('linkToLogin')?.addEventListener('click', () => switchAuthTab('login'));
-
-  document.getElementById('formRegister')?.addEventListener('submit', async (e) => {
-    e.preventDefault();
-    clearAuthFeedback();
-    const fullName = document.getElementById('regName').value.trim();
-    const email = document.getElementById('regEmail').value.trim().toLowerCase();
-    const department = document.getElementById('regDepartment').value;
-    const password = document.getElementById('regPassword').value;
-
-    if (fullName.length < 2) return showAuthFeedback('Nama lengkap minimal 2 karakter.');
-    if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) return showAuthFeedback('Masukkan alamat email yang valid.');
-    if (password.length < 6) return showAuthFeedback('Kata sandi minimal 6 karakter.');
-
-    const btn = document.getElementById('btnSubmitRegister');
-    btn.disabled = true;
-    btn.textContent = 'Mendaftarkan akun...';
-
-    try {
-      let result = null;
-      if (window.location.protocol.startsWith('http')) {
-        const resp = await fetch('/api/auth/register', {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ fullName, email, department, password })
-        });
-        const data = await resp.json();
-        if (resp.status !== 503) {
-          if (!data.ok) throw new Error(data.error || 'Gagal mendaftar.');
-          result = data;
-        }
-      }
-
-      if (!result) {
-        const users = getLocalUsers();
-        if (users.some((u) => u.email === email)) {
-          throw new Error('Email sudah terdaftar. Silakan masuk.');
-        }
-        const newUser = { id: Date.now(), fullName, email, department, role: 'staff', status: 'active', password };
-        users.push(newUser);
-        saveLocalUsers(users);
-        result = {
-          token: `local_${Date.now()}`,
-          user: { id: newUser.id, fullName, email, department, role: 'staff', status: 'active' }
-        };
-      }
-
-      localStorage.setItem(AUTH_TOKEN_KEY, result.token);
-      localStorage.setItem(AUTH_USER_KEY, JSON.stringify(result.user));
-      enterDashboard(result.user);
-    } catch (err) {
-      showAuthFeedback(err.message);
-    } finally {
-      btn.disabled = false;
-      btn.textContent = 'Daftar & Masuk';
-    }
-  });
+  document.getElementById('btnLogout')?.addEventListener('click', handleLogout);
 
   document.getElementById('formLogin')?.addEventListener('submit', async (e) => {
     e.preventDefault();
-    clearAuthFeedback();
     const email = document.getElementById('loginEmail').value.trim().toLowerCase();
     const password = document.getElementById('loginPassword').value;
-
     if (!email || !password) return showAuthFeedback('Email dan kata sandi wajib diisi.');
-
-    const btn = document.getElementById('btnSubmitLogin');
-    btn.disabled = true;
-    btn.textContent = 'Memeriksa akun...';
-
     try {
       let result = null;
       if (window.location.protocol.startsWith('http')) {
-        const resp = await fetch('/api/auth/login', {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ email, password })
-        });
-        const data = await resp.json();
+        const resp = await fetch('/api/auth/login', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ email, password }) });
         if (resp.status !== 503) {
+          const data = await resp.json();
           if (!data.ok) throw new Error(data.error || 'Email atau kata sandi salah.');
           result = data;
         }
       }
-
       if (!result) {
-        const users = getLocalUsers();
-        const found = users.find((u) => u.email === email && u.password === password);
-        if (!found) throw new Error('Email atau kata sandi salah. Belum punya akun? Klik Registrasi.');
-        if (found.status === 'suspended') throw new Error('Akun Anda dinonaktifkan oleh Master Admin.');
-        result = {
-          token: `local_${Date.now()}`,
-          user: {
-            id: found.id,
-            fullName: found.fullName,
-            email: found.email,
-            department: found.department,
-            role: found.role || 'staff',
-            status: found.status || 'active'
-          }
-        };
+        const found = getLocalUsers().find((u) => u.email === email && u.password === password);
+        if (!found) throw new Error('Email atau kata sandi salah.');
+        if (found.status === 'suspended') throw new Error('Akun dinonaktifkan oleh Master Admin.');
+        result = { token: `local_${Date.now()}`, user: { id: found.id, fullName: found.fullName, email: found.email, department: found.department, role: found.role || 'staff', status: 'active' } };
       }
-
       localStorage.setItem(AUTH_TOKEN_KEY, result.token);
       localStorage.setItem(AUTH_USER_KEY, JSON.stringify(result.user));
       enterDashboard(result.user);
     } catch (err) {
       showAuthFeedback(err.message);
+    }
+  });
+
+  document.getElementById('formRegister')?.addEventListener('submit', async (e) => {
+    e.preventDefault();
+    const fullName = document.getElementById('regName').value.trim();
+    const email = document.getElementById('regEmail').value.trim().toLowerCase();
+    const department = document.getElementById('regDepartment').value;
+    const password = document.getElementById('regPassword').value;
+    if (fullName.length < 2 || !email.includes('@') || password.length < 6) {
+      return showAuthFeedback('Lengkapi nama, email valid, dan kata sandi min. 6 karakter.');
+    }
+    try {
+      let result = null;
+      if (window.location.protocol.startsWith('http')) {
+        const resp = await fetch('/api/auth/register', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ fullName, email, department, password }) });
+        if (resp.status !== 503) {
+          const data = await resp.json();
+          if (!data.ok) throw new Error(data.error || 'Gagal registrasi.');
+          result = data;
+        }
+      }
+      if (!result) {
+        const users = getLocalUsers();
+        if (users.some((u) => u.email === email)) throw new Error('Email sudah terdaftar.');
+        const newU = { id: Date.now(), fullName, email, department, role: 'staff', status: 'active', password };
+        users.push(newU);
+        saveLocalUsers(users);
+        result = { token: `local_${Date.now()}`, user: { id: newU.id, fullName, email, department, role: 'staff', status: 'active' } };
+      }
+      localStorage.setItem(AUTH_TOKEN_KEY, result.token);
+      localStorage.setItem(AUTH_USER_KEY, JSON.stringify(result.user));
+      enterDashboard(result.user);
+    } catch (err) {
+      showAuthFeedback(err.message);
+    }
+  });
+
+  // Step 1, 2, 3 controls
+  document.getElementById('btnRefreshAll')?.addEventListener('click', loadAllData);
+  document.getElementById('btnFetchSpk')?.addEventListener('click', () => fetchSpkForDate(document.getElementById('inputSpkDate').value));
+  document.getElementById('inputSpkDate')?.addEventListener('change', (e) => fetchSpkForDate(e.target.value));
+  document.getElementById('btnFetchPrd')?.addEventListener('click', () => fetchPrdStockForDate(document.getElementById('inputPrdDate').value));
+  document.getElementById('inputPrdDate')?.addEventListener('change', (e) => fetchPrdStockForDate(e.target.value));
+  document.getElementById('btnFetchWrh')?.addEventListener('click', () => fetchWrhStockForDate(document.getElementById('inputWrhDate').value));
+  document.getElementById('inputWrhDate')?.addEventListener('change', (e) => fetchWrhStockForDate(e.target.value));
+
+  document.getElementById('btnSaveSpkD1')?.addEventListener('click', async (e) => {
+    const btn = e.currentTarget;
+    btn.disabled = true;
+    try {
+      const saved = JSON.parse(localStorage.getItem(LOCAL_SPK_D1_KEY) || '{}');
+      saved[state.spkDate] = { ...state.spkQuantities };
+      localStorage.setItem(LOCAL_SPK_D1_KEY, JSON.stringify(saved));
+      if (window.location.protocol.startsWith('http')) {
+        const items = Object.entries(state.spkQuantities).map(([varianKue, qtyBox]) => ({ varianKue, qtyBox }));
+        await fetch('/api/spk', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ spkDate: state.spkDate, items }) });
+      }
+      document.getElementById('spkSourceStatus').textContent = `SPK ${formatIsoReadable(state.spkDate)} tersimpan ke Database.`;
     } finally {
       btn.disabled = false;
-      btn.textContent = 'Masuk ke Dashboard';
     }
+  });
+
+  document.getElementById('selectBomVersion')?.addEventListener('change', (e) => loadBomForVersion(Number(e.target.value)));
+  document.getElementById('btnOpenBomDb')?.addEventListener('click', openBomDbModal);
+  document.getElementById('btnManageBomInline')?.addEventListener('click', openBomDbModal);
+  document.getElementById('btnCloseBomDbModal')?.addEventListener('click', () => document.getElementById('bomDbModal').classList.add('hidden'));
+  document.getElementById('btnCloseModal')?.addEventListener('click', () => document.getElementById('bomModal').classList.add('hidden'));
+
+  document.getElementById('bomModalVersionSelect')?.addEventListener('change', async (e) => {
+    const vid = Number(e.target.value);
+    document.getElementById('selectBomVersion').value = String(vid);
+    await loadBomForVersion(vid);
+    openBomDbModal();
+  });
+
+  document.getElementById('bomCreateVersionForm')?.addEventListener('submit', async (e) => {
+    e.preventDefault();
+    const name = document.getElementById('newBomVersionName').value.trim();
+    const cloneFromId = document.getElementById('cloneBomSource').value ? Number(document.getElementById('cloneBomSource').value) : null;
+    if (!name) return;
+
+    try {
+      let newId = null;
+      if (state.d1Bound && window.location.protocol.startsWith('http')) {
+        const resp = await fetch('/api/bom/versions', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ name, cloneFromId }) });
+        const data = await resp.json();
+        if (!data.ok) throw new Error(data.error || 'Gagal membuat versi BOM');
+        newId = data.id;
+        await loadBomVersions();
+      } else {
+        const list = getLocalBomVersions();
+        newId = Math.max(1, ...list.map((v) => Number(v.id))) + 1;
+        list.push({ id: newId, name, description: '' });
+        saveLocalBomVersions(list);
+        state.bomVersions = list;
+        const localMap = getLocalBomItemsMap();
+        localMap[newId] = cloneFromId && Array.isArray(localMap[cloneFromId])
+          ? localMap[cloneFromId].map((r, i) => ({ ...r, id: Date.now() + i }))
+          : [];
+        saveLocalBomItemsMap(localMap);
+        renderBomVersionDropdowns();
+      }
+      document.getElementById('newBomVersionName').value = '';
+      await loadBomForVersion(newId);
+      openBomDbModal();
+      showBomFeedback(`Versi "${name}" berhasil dibuat dan diaktifkan.`);
+    } catch (err) {
+      showBomFeedback(err.message, true);
+    }
+  });
+
+  document.getElementById('btnDeleteBomVersion')?.addEventListener('click', async () => {
+    if (state.bomVersions.length <= 1) return showBomFeedback('Minimal harus ada 1 versi BOM aktif.', true);
+    const id = state.activeBomVersionId;
+    try {
+      if (state.d1Bound && window.location.protocol.startsWith('http')) {
+        const resp = await fetch(`/api/bom/versions?id=${id}`, { method: 'DELETE' });
+        const data = await resp.json();
+        if (!data.ok) throw new Error(data.error);
+        await loadBomVersions();
+      } else {
+        const list = getLocalBomVersions().filter((v) => Number(v.id) !== id);
+        saveLocalBomVersions(list);
+        state.bomVersions = list;
+        renderBomVersionDropdowns();
+      }
+      await loadBomForVersion(state.bomVersions[0].id);
+      openBomDbModal();
+      showBomFeedback('Versi BOM berhasil dihapus.');
+    } catch (err) {
+      showBomFeedback(err.message, true);
+    }
+  });
+
+  document.getElementById('bomDbVariantFilter')?.addEventListener('change', renderBomDbModalTable);
+  document.getElementById('bomDbSearch')?.addEventListener('input', renderBomDbModalTable);
+
+  document.getElementById('bomDbAddForm')?.addEventListener('submit', async (e) => {
+    e.preventDefault();
+    const varianKue = document.getElementById('newBomVariant').value.trim().toUpperCase();
+    const bahanBaku = document.getElementById('newBomMaterial').value.trim().toUpperCase();
+    const satuan = document.getElementById('newBomSatuan').value.trim().toUpperCase() || 'KG';
+    const qtyPerBox = parseFloat(document.getElementById('newBomQty').value);
+    if (!varianKue || !bahanBaku || isNaN(qtyPerBox) || qtyPerBox <= 0) return;
+
+    try {
+      if (state.d1Bound && window.location.protocol.startsWith('http')) {
+        const resp = await fetch('/api/bom', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ versionId: state.activeBomVersionId, varianKue, bahanBaku, satuan, qtyPerBox }) });
+        const data = await resp.json();
+        if (!data.ok) throw new Error(data.error);
+        await loadBomForVersion(state.activeBomVersionId);
+      } else {
+        const localMap = getLocalBomItemsMap();
+        const arr = localMap[state.activeBomVersionId] || [...state.bomList];
+        arr.push({ id: Date.now(), varianKue, bahanBaku, satuan, qtyPerBox });
+        localMap[state.activeBomVersionId] = arr;
+        saveLocalBomItemsMap(localMap);
+        state.bomList = arr;
+        recalculateAndRender();
+      }
+      document.getElementById('newBomMaterial').value = '';
+      document.getElementById('newBomQty').value = '';
+      renderBomDbModalTable();
+      showBomFeedback('Resep berhasil ditambahkan.');
+    } catch (err) {
+      showBomFeedback(err.message, true);
+    }
+  });
+
+  document.getElementById('btnSyncBomFromSheet')?.addEventListener('click', async () => {
+    try {
+      if (state.d1Bound && window.location.protocol.startsWith('http')) {
+        const resp = await fetch('/api/bom/sync', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ versionId: state.activeBomVersionId }) });
+        const data = await resp.json();
+        if (!data.ok) throw new Error(data.error);
+      } else {
+        const localMap = getLocalBomItemsMap();
+        delete localMap[state.activeBomVersionId];
+        saveLocalBomItemsMap(localMap);
+      }
+      await loadBomForVersion(state.activeBomVersionId);
+      renderBomDbModalTable();
+      showBomFeedback('Resep BOM berhasil disinkronkan dari Google Sheet.');
+    } catch (err) {
+      showBomFeedback(err.message, true);
+    }
+  });
+
+  // Table filter, search, sort, export, print, reset adjust
+  document.querySelectorAll('.filter-tab').forEach((tab) => {
+    tab.addEventListener('click', () => {
+      document.querySelectorAll('.filter-tab').forEach((t) => {
+        t.classList.remove('active');
+        t.setAttribute('aria-selected', 'false');
+      });
+      tab.classList.add('active');
+      tab.setAttribute('aria-selected', 'true');
+      state.activeFilter = tab.getAttribute('data-filter');
+      renderTable();
+    });
+  });
+
+  document.getElementById('searchInput')?.addEventListener('input', (e) => {
+    state.searchQuery = e.target.value;
+    renderTable();
+  });
+
+  document.getElementById('categoryFilter')?.addEventListener('change', (e) => {
+    state.categoryFilter = e.target.value;
+    renderTable();
+  });
+
+  document.querySelectorAll('.data-table thead th.sortable').forEach((th) => {
+    (th.querySelector('.sort-btn') || th).addEventListener('click', () => {
+      const f = th.getAttribute('data-sort');
+      if (state.sortField === f) state.sortAsc = !state.sortAsc;
+      else {
+        state.sortField = f;
+        state.sortAsc = f === 'kodeSap' || f === 'bahanBaku';
+      }
+      document.querySelectorAll('.data-table thead th.sortable').forEach((el) => el.setAttribute('aria-sort', 'none'));
+      th.setAttribute('aria-sort', state.sortAsc ? 'ascending' : 'descending');
+      renderTable();
+    });
+  });
+
+  document.getElementById('btnResetFinalAdjust')?.addEventListener('click', () => {
+    const prefix = `${state.spkDate}_BOM${state.activeBomVersionId}__`;
+    Object.keys(state.finalOverrides).forEach((k) => {
+      if (k.startsWith(prefix)) delete state.finalOverrides[k];
+    });
+    localStorage.setItem(LOCAL_FINALS_KEY, JSON.stringify(state.finalOverrides));
+    recalculateAndRender();
+  });
+
+  document.getElementById('btnExportCsv')?.addEventListener('click', exportCsv);
+  document.getElementById('btnPrintItr')?.addEventListener('click', () => window.print());
+
+  // Master Admin Events
+  document.getElementById('btnOpenMasterAdmin')?.addEventListener('click', openMasterAdminModal);
+  document.getElementById('btnCloseMasterAdmin')?.addEventListener('click', () => document.getElementById('masterAdminModal').classList.add('hidden'));
+  document.querySelectorAll('.admin-tab').forEach((b) => {
+    b.addEventListener('click', () => {
+      const tab = b.getAttribute('data-admin-tab');
+      document.querySelectorAll('.admin-tab').forEach((x) => x.classList.toggle('active', x === b));
+      document.getElementById('adminPaneUsers').classList.toggle('hidden', tab !== 'users');
+      document.getElementById('adminPaneMenus').classList.toggle('hidden', tab !== 'menus');
+      document.getElementById('adminPanePermissions').classList.toggle('hidden', tab !== 'permissions');
+    });
+  });
+
+  document.getElementById('adminAddUserForm')?.addEventListener('submit', async (e) => {
+    e.preventDefault();
+    const fullName = document.getElementById('adminNewName').value.trim();
+    const email = document.getElementById('adminNewEmail').value.trim().toLowerCase();
+    const department = document.getElementById('adminNewDept').value;
+    const role = document.getElementById('adminNewRole').value;
+    const password = document.getElementById('adminNewPass').value;
+    try {
+      const token = localStorage.getItem(AUTH_TOKEN_KEY) || '';
+      if (window.location.protocol.startsWith('http') && !token.startsWith('local_')) {
+        const resp = await fetch('/api/admin/users', { method: 'POST', headers: getAuthHeaders(), body: JSON.stringify({ fullName, email, department, role, password }) });
+        if (resp.status !== 503) {
+          const d = await resp.json();
+          if (!d.ok) throw new Error(d.error);
+          e.target.reset();
+          showAdminFeedback(`Pengguna ${fullName} ditambahkan.`);
+          renderAdminUsersTable();
+          return;
+        }
+      }
+      const list = getLocalUsers();
+      if (list.some((u) => u.email === email)) throw new Error('Email sudah terdaftar.');
+      list.push({ id: Date.now(), fullName, email, department, role, status: 'active', password });
+      saveLocalUsers(list);
+      e.target.reset();
+      showAdminFeedback(`Pengguna ${fullName} ditambahkan.`);
+      renderAdminUsersTable();
+    } catch (err) {
+      showAdminFeedback(err.message, true);
+    }
+  });
+
+  document.getElementById('btnSaveMenuConfig')?.addEventListener('click', async () => {
+    const menus = Array.from(document.querySelectorAll('.admin-menu-row')).map((row) => ({
+      key: row.getAttribute('data-menu-edit'),
+      enabled: row.querySelector('.js-menu-enabled').checked,
+      label: row.querySelector('.js-menu-label').value.trim()
+    }));
+    await persistAppConfig({ ...state.appConfig, menus }, 'Menu berhasil disimpan.');
+  });
+
+  document.getElementById('btnSavePermConfig')?.addEventListener('click', async () => {
+    const nextConfig = {
+      ...state.appConfig,
+      rolePermissions: {
+        admin: {
+          canEditSpk: document.getElementById('permAdminSpk').checked,
+          canEditActual: document.getElementById('permAdminActual').checked,
+          canManageBom: document.getElementById('permAdminBom').checked,
+          canExportPrint: document.getElementById('permAdminExport').checked
+        },
+        staff: {
+          canEditSpk: document.getElementById('permStaffSpk').checked,
+          canEditActual: document.getElementById('permStaffActual').checked,
+          canManageBom: document.getElementById('permStaffBom').checked,
+          canExportPrint: document.getElementById('permStaffExport').checked
+        }
+      },
+      portal: {
+        appTitle: document.getElementById('cfgAppTitle').value.trim() || DEFAULT_CLIENT_CONFIG.portal.appTitle,
+        branchName: document.getElementById('cfgBranchName').value.trim() || DEFAULT_CLIENT_CONFIG.portal.branchName,
+        allowSelfRegister: document.getElementById('cfgAllowRegister').checked
+      }
+    };
+    await persistAppConfig(nextConfig, 'Hak akses dan pengaturan portal disimpan.');
+  });
+
+  // Escape closes any open modal
+  document.addEventListener('keydown', (e) => {
+    if (e.key !== 'Escape') return;
+    ['bomModal', 'bomDbModal', 'masterAdminModal'].forEach((id) => {
+      document.getElementById(id)?.classList.add('hidden');
+    });
   });
 }
 
-async function restoreSessionOrShowAuth() {
+async function bootApp() {
+  initEvents();
+  await loadAppConfig();
   const token = localStorage.getItem(AUTH_TOKEN_KEY);
-  const cachedUserRaw = localStorage.getItem(AUTH_USER_KEY);
-  if (!token || !cachedUserRaw) {
-    showAuthPortal();
-    return;
-  }
-
-  let cachedUser = null;
-  try {
-    cachedUser = JSON.parse(cachedUserRaw);
-  } catch (e) {
-    showAuthPortal();
-    return;
-  }
-
-  if (window.location.protocol.startsWith('http') && !token.startsWith('local_')) {
+  const rawUser = localStorage.getItem(AUTH_USER_KEY);
+  if (token && rawUser) {
     try {
-      const resp = await fetch('/api/auth/me', {
-        headers: { Authorization: `Bearer ${token}` }
-      });
-      const data = await resp.json();
-      if (data.ok && data.user) {
-        localStorage.setItem(AUTH_USER_KEY, JSON.stringify(data.user));
-        enterDashboard(data.user);
-        return;
+      const cached = JSON.parse(rawUser);
+      if (window.location.protocol.startsWith('http') && !token.startsWith('local_')) {
+        const resp = await fetch('/api/auth/me', { headers: { Authorization: `Bearer ${token}` } });
+        const d = await resp.json();
+        if (d.ok && d.user) return enterDashboard(d.user);
       }
-      if (data.d1Bound !== false) {
-        localStorage.removeItem(AUTH_TOKEN_KEY);
-        localStorage.removeItem(AUTH_USER_KEY);
-        showAuthPortal();
-        return;
-      }
-    } catch (e) {
-      // fallback to cached user on offline
-    }
+      return enterDashboard(cached);
+    } catch (e) {}
   }
-
-  enterDashboard(cachedUser);
+  document.getElementById('authPortal').classList.remove('hidden');
 }
 
-document.addEventListener('DOMContentLoaded', async () => {
-  initEventListeners();
-  initAuthPortal();
-  initMasterAdminEvents();
-  await loadAppConfig();
-  restoreSessionOrShowAuth();
-});
+document.addEventListener('DOMContentLoaded', bootApp);

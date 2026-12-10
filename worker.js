@@ -210,12 +210,24 @@ function jsonResponse(data, status = 200) {
   });
 }
 
-// Pastikan tabel `bom` ada di Cloudflare D1 dan otomatis terisi (auto-seed) jika masih kosong
+// Pastikan tabel `bom_versions` dan `bom` ada di Cloudflare D1 dan otomatis terisi (auto-seed BOM 1)
 async function ensureBomTableAndSeed(db) {
+  await db
+    .prepare(
+      `CREATE TABLE IF NOT EXISTS bom_versions (
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        name TEXT NOT NULL UNIQUE,
+        description TEXT DEFAULT '',
+        created_at TEXT DEFAULT (datetime('now'))
+      )`
+    )
+    .run();
+
   await db
     .prepare(
       `CREATE TABLE IF NOT EXISTS bom (
         id INTEGER PRIMARY KEY AUTOINCREMENT,
+        version_id INTEGER NOT NULL DEFAULT 1,
         varian_kue TEXT NOT NULL,
         bahan_baku TEXT NOT NULL,
         satuan TEXT NOT NULL,
@@ -225,25 +237,36 @@ async function ensureBomTableAndSeed(db) {
     )
     .run();
 
+  try {
+    await db.prepare('ALTER TABLE bom ADD COLUMN version_id INTEGER NOT NULL DEFAULT 1').run();
+  } catch (e) {}
+
+  const verCount = await db.prepare('SELECT COUNT(*) AS total FROM bom_versions').first();
+  if (!verCount || Number(verCount.total) === 0) {
+    await db
+      .prepare("INSERT INTO bom_versions (id, name, description) VALUES (1, 'BOM 1 (Utama)', 'Resep standar produksi Makassar')")
+      .run();
+  }
+
   const countRow = await db.prepare('SELECT COUNT(*) AS total FROM bom').first();
   const total = countRow ? Number(countRow.total) : 0;
 
   if (total === 0 && INITIAL_BOM_SEED.length > 0) {
-    await insertBomBatch(db, INITIAL_BOM_SEED);
+    await insertBomBatch(db, INITIAL_BOM_SEED, 1);
   }
 }
 
-// Batch insert ke Cloudflare D1 dalam chunk 50 baris
-async function insertBomBatch(db, items) {
+async function insertBomBatch(db, items, versionId = 1) {
   const chunkSize = 50;
   for (let i = 0; i < items.length; i += chunkSize) {
     const chunk = items.slice(i, i + chunkSize);
     const stmts = chunk.map((item) =>
       db
         .prepare(
-          'INSERT INTO bom (varian_kue, bahan_baku, satuan, qty_per_box) VALUES (?1, ?2, ?3, ?4)'
+          'INSERT INTO bom (version_id, varian_kue, bahan_baku, satuan, qty_per_box) VALUES (?1, ?2, ?3, ?4, ?5)'
         )
         .bind(
+          Number(versionId) || 1,
           String(item.varianKue).trim().toUpperCase(),
           String(item.bahanBaku).trim().toUpperCase(),
           String(item.satuan || 'KG').trim().toUpperCase(),
@@ -567,16 +590,82 @@ export default {
       }
     }
 
-    // 1. GET /api/bom -> Ambil data BOM dari Cloudflare D1 Database
+    // Multi-BOM Versions API (/api/bom/versions)
+    if (url.pathname === '/api/bom/versions') {
+      if (!env.DB) {
+        return jsonResponse({
+          ok: true,
+          d1Bound: false,
+          versions: [{ id: 1, name: 'BOM 1 (Utama)', description: 'Resep standar produksi Makassar' }]
+        });
+      }
+      try {
+        await ensureBomTableAndSeed(env.DB);
+
+        if (request.method === 'GET') {
+          const { results } = await env.DB.prepare(
+            `SELECT v.id, v.name, v.description, v.created_at AS createdAt,
+                    (SELECT COUNT(*) FROM bom b WHERE b.version_id = v.id) AS itemCount
+             FROM bom_versions v
+             ORDER BY v.id ASC`
+          ).all();
+          return jsonResponse({ ok: true, d1Bound: true, versions: results || [] });
+        }
+
+        if (request.method === 'POST') {
+          const body = await request.json();
+          const name = String(body.name || '').trim();
+          const description = String(body.description || '').trim();
+          const cloneFromId = body.cloneFromId ? Number(body.cloneFromId) : null;
+
+          if (!name) return jsonResponse({ ok: false, error: 'Nama versi BOM wajib diisi (mis: BOM 2).' }, 400);
+
+          const inserted = await env.DB.prepare(
+            'INSERT INTO bom_versions (name, description) VALUES (?1, ?2)'
+          )
+            .bind(name, description)
+            .run();
+          const newVersionId = inserted.meta?.last_row_id;
+
+          if (cloneFromId && newVersionId) {
+            await env.DB.prepare(
+              `INSERT INTO bom (version_id, varian_kue, bahan_baku, satuan, qty_per_box)
+               SELECT ?1, varian_kue, bahan_baku, satuan, qty_per_box FROM bom WHERE version_id = ?2`
+            )
+              .bind(newVersionId, cloneFromId)
+              .run();
+          }
+
+          return jsonResponse({ ok: true, id: newVersionId, name });
+        }
+
+        if (request.method === 'DELETE') {
+          const id = Number(url.searchParams.get('id'));
+          if (!id) return jsonResponse({ ok: false, error: 'ID versi BOM tidak valid.' }, 400);
+          const countRow = await env.DB.prepare('SELECT COUNT(*) AS total FROM bom_versions').first();
+          if (Number(countRow?.total || 0) <= 1) {
+            return jsonResponse({ ok: false, error: 'Minimal harus ada 1 versi BOM aktif.' }, 400);
+          }
+          await env.DB.prepare('DELETE FROM bom WHERE version_id = ?1').bind(id).run();
+          await env.DB.prepare('DELETE FROM bom_versions WHERE id = ?1').bind(id).run();
+          return jsonResponse({ ok: true });
+        }
+      } catch (err) {
+        return jsonResponse({ ok: false, error: err.message }, 500);
+      }
+    }
+
+    // 1. GET /api/bom?versionId=1 -> Ambil data BOM per versi dari Cloudflare D1 Database
     if (url.pathname === '/api/bom' && request.method === 'GET') {
+      const versionId = Number(url.searchParams.get('versionId')) || 1;
       if (!env.DB) {
         return jsonResponse({
           ok: true,
           source: 'cloudflare_worker_seed',
           d1Bound: false,
-          message: 'Binding D1 (env.DB) belum diaktifkan, menggunakan data BOM Worker.',
+          versionId: 1,
           count: INITIAL_BOM_SEED.length,
-          rows: INITIAL_BOM_SEED.map((item, idx) => ({ id: idx + 1, ...item }))
+          rows: INITIAL_BOM_SEED.map((item, idx) => ({ id: idx + 1, versionId: 1, ...item }))
         });
       }
 
@@ -585,19 +674,24 @@ export default {
         const { results } = await env.DB.prepare(
           `SELECT
             id,
+            version_id AS versionId,
             varian_kue AS varianKue,
             bahan_baku AS bahanBaku,
             satuan,
             qty_per_box AS qtyPerBox,
             updated_at AS updatedAt
           FROM bom
+          WHERE version_id = ?1
           ORDER BY varian_kue ASC, bahan_baku ASC`
-        ).all();
+        )
+          .bind(versionId)
+          .all();
 
         return jsonResponse({
           ok: true,
           source: 'cloudflare_d1',
           d1Bound: true,
+          versionId,
           count: results.length,
           rows: results
         });
@@ -606,9 +700,15 @@ export default {
       }
     }
 
-    // 2. POST /api/bom/sync -> Tarik ulang BOM dari Google Sheets ke Cloudflare D1 Database
+    // 2. POST /api/bom/sync -> Tarik ulang BOM dari Google Sheets ke versi BOM terpilih di Cloudflare D1
     if (url.pathname === '/api/bom/sync' && request.method === 'POST') {
       try {
+        let versionId = 1;
+        try {
+          const body = await request.json();
+          if (body?.versionId) versionId = Number(body.versionId) || 1;
+        } catch (e) {}
+
         const freshBom = await fetchLiveBomFromGoogleSheet();
         if (freshBom.length === 0) {
           return jsonResponse({ ok: false, error: 'Data BOM dari Google Sheets kosong' }, 400);
@@ -616,25 +716,30 @@ export default {
 
         if (env.DB) {
           await ensureBomTableAndSeed(env.DB);
-          await env.DB.prepare('DELETE FROM bom').run();
-          await insertBomBatch(env.DB, freshBom);
+          await env.DB.prepare('DELETE FROM bom WHERE version_id = ?1').bind(versionId).run();
+          await insertBomBatch(env.DB, freshBom, versionId);
 
           const { results } = await env.DB.prepare(
             `SELECT
               id,
+              version_id AS versionId,
               varian_kue AS varianKue,
               bahan_baku AS bahanBaku,
               satuan,
               qty_per_box AS qtyPerBox,
               updated_at AS updatedAt
             FROM bom
+            WHERE version_id = ?1
             ORDER BY varian_kue ASC, bahan_baku ASC`
-          ).all();
+          )
+            .bind(versionId)
+            .all();
 
           return jsonResponse({
             ok: true,
             source: 'cloudflare_d1',
             d1Bound: true,
+            versionId,
             syncedCount: results.length,
             rows: results
           });
@@ -644,15 +749,16 @@ export default {
           ok: true,
           source: 'google_sheets_direct',
           d1Bound: false,
+          versionId,
           syncedCount: freshBom.length,
-          rows: freshBom.map((item, idx) => ({ id: idx + 1, ...item }))
+          rows: freshBom.map((item, idx) => ({ id: idx + 1, versionId, ...item }))
         });
       } catch (err) {
         return jsonResponse({ ok: false, error: err.message }, 500);
       }
     }
 
-    // 3. POST /api/bom -> Tambah / Update baris resep BOM di Cloudflare D1
+    // 3. POST /api/bom -> Tambah / Update baris resep BOM pada versi terpilih di Cloudflare D1
     if (url.pathname === '/api/bom' && request.method === 'POST') {
       if (!env.DB) {
         return jsonResponse(
@@ -663,6 +769,7 @@ export default {
       try {
         const body = await request.json();
         const id = body.id ? Number(body.id) : null;
+        const versionId = Number(body.versionId) || 1;
         const varianKue = String(body.varianKue || '').trim().toUpperCase();
         const bahanBaku = String(body.bahanBaku || '').trim().toUpperCase();
         const satuan = String(body.satuan || 'KG').trim().toUpperCase();
@@ -684,10 +791,10 @@ export default {
             .run();
         } else {
           await env.DB.prepare(
-            `INSERT INTO bom (varian_kue, bahan_baku, satuan, qty_per_box)
-             VALUES (?1, ?2, ?3, ?4)`
+            `INSERT INTO bom (version_id, varian_kue, bahan_baku, satuan, qty_per_box)
+             VALUES (?1, ?2, ?3, ?4, ?5)`
           )
-            .bind(varianKue, bahanBaku, satuan, qtyPerBox)
+            .bind(versionId, varianKue, bahanBaku, satuan, qtyPerBox)
             .run();
         }
 
