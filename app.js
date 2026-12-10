@@ -307,21 +307,26 @@ function setSourceHint(elId, text, status = 'neutral') {
   el.className = 'source-hint';
   if (status === 'ok') el.classList.add('hint-ok');
   if (status === 'missing') el.classList.add('hint-missing');
+  if (status === 'loading') el.classList.add('hint-loading');
 }
 
 async function fetchSpkForDate(isoDate) {
+  if (!isoDate) return;
   state.spkDate = isoDate;
   const orderDate = shiftIsoDate(isoDate, -1);
   state.spkOrderDate = orderDate;
   state.spkAvailable = false;
 
+  const inputEl = document.getElementById('inputSpkDate');
   const statusEl = document.getElementById('spkSourceStatus');
   const tabPadded = formatIsoToTabName(orderDate, true);
   const tabUnpadded = formatIsoToTabName(orderDate, false);
+  if (inputEl) inputEl.disabled = true;
   if (statusEl) {
-    statusEl.textContent = `Memuat SPK ${formatIsoReadable(isoDate)}...`;
-    statusEl.style.color = '';
+    statusEl.textContent = `Loading SPK ${formatIsoReadable(isoDate)}...`;
+    statusEl.style.color = 'var(--cta)';
   }
+  setSyncStatus('syncing', `Memuat SPK ${formatIsoReadable(isoDate)}...`);
 
   const baseQty = {};
   DEFAULT_VARIANTS.forEach((v) => {
@@ -381,14 +386,21 @@ async function fetchSpkForDate(isoDate) {
     state.spkQuantities = baseQty;
   }
 
+  if (inputEl) inputEl.disabled = false;
+  const tDone = new Date().toLocaleTimeString('id-ID', { hour: '2-digit', minute: '2-digit' });
+  setSyncStatus('online', `Sinkron ${tDone}`);
   renderSpkGrid();
   recalculateAndRender();
 }
 
 async function fetchPrdStockForDate(isoDate) {
+  if (!isoDate) return;
   state.prdDate = isoDate;
   state.prdAvailable = false;
-  setSourceHint('prdStatusHint', 'Memuat...', 'neutral');
+  const inputEl = document.getElementById('inputPrdDate');
+  if (inputEl) inputEl.disabled = true;
+  setSourceHint('prdStatusHint', `Loading Stock PRD ${formatIsoReadable(isoDate)}...`, 'loading');
+  setSyncStatus('syncing', `Memuat Stock PRD ${formatIsoReadable(isoDate)}...`);
 
   try {
     const table = await fetchSheetGviz(PRD_SO_SHEET_ID, 'INPUT_SO', '', 12000);
@@ -433,15 +445,25 @@ async function fetchPrdStockForDate(isoDate) {
     setSourceHint('prdStatusHint', `Gagal memuat Stock PRD`, 'missing');
   }
 
+  } finally {
+    if (inputEl) inputEl.disabled = false;
+    const tDone = new Date().toLocaleTimeString('id-ID', { hour: '2-digit', minute: '2-digit' });
+    setSyncStatus('online', `Sinkron ${tDone}`);
+  }
+
   recalculateAndRender();
 }
 
 async function fetchWrhStockForDate(isoDate) {
+  if (!isoDate) return;
   state.wrhDate = isoDate;
   state.wrhAvailable = false;
+  const inputEl = document.getElementById('inputWrhDate');
   const tabPadded = formatIsoToTabName(isoDate, true);
   const tabUnpadded = formatIsoToTabName(isoDate, false);
-  setSourceHint('wrhStatusHint', 'Memuat...', 'neutral');
+  if (inputEl) inputEl.disabled = true;
+  setSourceHint('wrhStatusHint', `Loading Stock WHS ${formatIsoReadable(isoDate)}...`, 'loading');
+  setSyncStatus('syncing', `Memuat Stock WHS ${formatIsoReadable(isoDate)}...`);
 
   let loaded = false;
   for (const tabName of [tabPadded, tabUnpadded]) {
@@ -485,6 +507,9 @@ async function fetchWrhStockForDate(isoDate) {
     setSourceHint('wrhStatusHint', `Data Stock WHS ${formatIsoReadable(isoDate)} belum ada`, 'missing');
   }
 
+  if (inputEl) inputEl.disabled = false;
+  const tDone = new Date().toLocaleTimeString('id-ID', { hour: '2-digit', minute: '2-digit' });
+  setSyncStatus('online', `Sinkron ${tDone}`);
   recalculateAndRender();
 }
 
@@ -1842,13 +1867,10 @@ function initEvents() {
     }
   });
 
-  // Step 1, 2, 3 controls
+  // Auto-loading saat tanggal diubah (tanpa perlu klik tombol tarik)
   document.getElementById('btnRefreshAll')?.addEventListener('click', loadAllData);
-  document.getElementById('btnFetchSpk')?.addEventListener('click', () => fetchSpkForDate(document.getElementById('inputSpkDate').value));
   document.getElementById('inputSpkDate')?.addEventListener('change', (e) => fetchSpkForDate(e.target.value));
-  document.getElementById('btnFetchPrd')?.addEventListener('click', () => fetchPrdStockForDate(document.getElementById('inputPrdDate').value));
   document.getElementById('inputPrdDate')?.addEventListener('change', (e) => fetchPrdStockForDate(e.target.value));
-  document.getElementById('btnFetchWrh')?.addEventListener('click', () => fetchWrhStockForDate(document.getElementById('inputWrhDate').value));
   document.getElementById('inputWrhDate')?.addEventListener('change', (e) => fetchWrhStockForDate(e.target.value));
 
   document.getElementById('btnSaveSpkD1')?.addEventListener('click', async (e) => {

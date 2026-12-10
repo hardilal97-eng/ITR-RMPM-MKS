@@ -617,6 +617,14 @@ select:disabled {
   color: var(--brand);
 }
 
+.source-hint.hint-loading {
+  color: var(--cta);
+  background: var(--cta-soft);
+  border: 1px solid var(--cta-border);
+  padding: 4px 8px;
+  border-radius: 6px;
+}
+
 .source-hint.hint-missing {
   color: var(--danger);
   background: var(--danger-soft);
