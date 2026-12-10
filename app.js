@@ -2406,7 +2406,7 @@ async function sendItrToTelegram() {
   }
 
   const ok = confirm(
-    `Kirim Form ITR (Gambar PNG + PDF, ${needed.length} item) untuk SPK ${formatIsoReadable(state.spkDate)} ke Telegram?`
+    `Kirim Gambar Form ITR (${needed.length} item) untuk SPK ${formatIsoReadable(state.spkDate)} ke Telegram?`
   );
   if (!ok) return;
 
@@ -2422,8 +2422,6 @@ async function sendItrToTelegram() {
     const pngBlob = await new Promise((resolve, reject) => {
       canvas.toBlob((blob) => (blob ? resolve(blob) : reject(new Error('Gagal membuat gambar PNG.'))), 'image/png');
     });
-    const pdf = buildFormItrPdfFromCanvas(canvas);
-    const pdfBlob = pdf.output('blob');
 
     const activeVer = state.bomVersions.find((v) => Number(v.id) === state.activeBomVersionId);
     const bomName = activeVer?.name || `BOM ${state.activeBomVersionId}`;
@@ -2445,13 +2443,9 @@ async function sendItrToTelegram() {
       `🧾 Total Item ITR: <b>${needed.length} item</b>\n` +
       `👤 Oleh: ${escHtml(createdBy)}`;
 
-    const pdfCaption = `📄 <b>File PDF Form ITR (1 Halaman A4)</b> | SPK ${escHtml(formatIsoReadable(state.spkDate))}`;
-
     const formData = new FormData();
     formData.append('photo', pngBlob, `${baseName}.png`);
-    formData.append('pdf', pdfBlob, `${baseName}.pdf`);
     formData.append('caption', caption);
-    formData.append('pdfCaption', pdfCaption);
 
     const token = localStorage.getItem(AUTH_TOKEN_KEY) || '';
     const headers = token && !token.startsWith('local_') ? { Authorization: `Bearer ${token}` } : {};
@@ -2463,7 +2457,7 @@ async function sendItrToTelegram() {
     });
     const data = await resp.json();
     if (!data.ok) throw new Error(data.error || 'Gagal mengirim Form ITR ke Telegram.');
-    alert(`Form ITR (Gambar PNG + PDF) berhasil dikirim ke Telegram!`);
+    alert(`Gambar Form ITR berhasil dikirim ke Telegram!`);
   } catch (err) {
     alert('Gagal kirim Telegram: ' + err.message);
   } finally {
