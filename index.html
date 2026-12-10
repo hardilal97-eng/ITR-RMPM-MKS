@@ -123,177 +123,202 @@
     </div>
   </section>
 
-  <!-- Aplikasi Utama: Clean Minimalist Sidebar + White Workspace Shell -->
+  <!-- Aplikasi Utama: Soft Deep Green Floating Rail + Bento Workspace -->
   <div id="appShell" class="app-shell hidden">
-    <aside class="sidebar" aria-label="Navigasi utama">
-      <div class="sidebar-top">
-        <div class="sidebar-brand">
-          <img src="assets/logo-agrinesia.jpg" alt="Agrinesia" width="118" height="36" class="sidebar-logo" />
-        </div>
-
-        <nav class="sidebar-nav" aria-label="Menu aplikasi">
-          <span class="side-item side-item-active" aria-current="page">
-            <svg class="ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="3" width="7" height="7" rx="1.5"/><rect x="14" y="3" width="7" height="7" rx="1.5"/><rect x="3" y="14" width="7" height="7" rx="1.5"/><rect x="14" y="14" width="7" height="7" rx="1.5"/></svg>
-            <span>ITR RMPM</span>
-          </span>
-
-          <button type="button" id="btnOpenBomDb" class="side-item" data-menu-key="bom_db">
-            <svg class="ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polygon points="12 2 2 7 12 12 22 7 12 2"/><polyline points="2 17 12 22 22 17"/><polyline points="2 12 12 17 22 12"/></svg>
-            <span class="menu-label">Kelola BOM</span>
-          </button>
-
-          <button type="button" id="btnOpenHistory" class="side-item" data-menu-key="history">
-            <svg class="ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="9"/><polyline points="12 7 12 12 15 15"/></svg>
-            <span class="menu-label">History</span>
-          </button>
-
-          <button type="button" id="btnRefreshAll" class="side-item" data-menu-key="sync">
-            <svg class="ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="23 4 23 10 17 10"/><path d="M20.49 15a9 9 0 1 1-2.12-9.36L23 10"/></svg>
-            <span class="menu-label">Refresh Data</span>
-          </button>
-
-          <button type="button" id="btnOpenMasterAdmin" class="side-item side-item-admin hidden">
-            <svg class="ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"/></svg>
-            <span>Master Admin</span>
-          </button>
-        </nav>
-      </div>
-
-      <div class="sidebar-bottom">
-        <div class="sidebar-status-card">
-          <div id="syncStatus" class="sync-pill syncing" role="status" aria-live="polite">
-            <span class="status-dot" aria-hidden="true"></span>
-            <span id="syncText">Menghubungkan...</span>
-          </div>
-          <p class="sidebar-status-sub">Unit Produksi Makassar</p>
-        </div>
-
-        <button type="button" id="btnLogout" class="side-item side-item-logout" title="Keluar dari akun">
-          <svg class="ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4"/><polyline points="16 17 21 12 16 7"/><line x1="21" y1="12" x2="9" y2="12"/></svg>
-          <span>Keluar</span>
-        </button>
-
-        <div class="user-chip">
-          <span id="userAvatarInitials" class="user-avatar" aria-hidden="true">AG</span>
-          <div class="user-chip-info">
-            <span id="userDisplayName" class="user-chip-name">Pengguna</span>
-            <span id="userDisplayDept" class="user-chip-dept">Produksi</span>
-          </div>
-        </div>
-      </div>
-    </aside>
-
-    <div class="workspace">
-      <header class="workspace-header">
-        <div class="workspace-greeting">
-          <span id="greetingTimeLabel" class="greeting-kicker">Selamat Pagi,</span>
-          <h1 id="headerAppTitle" class="greeting-title">Kebutuhan RMPM &amp; Final ITR</h1>
-          <p id="headerPortalSubtitle" class="greeting-sub">PT Agrinesia Raya | Unit Produksi Makassar</p>
-        </div>
-        <div class="workspace-actions">
-          <button type="button" id="btnRefreshTop" class="btn btn-sm btn-outline-soft" title="Muat ulang data">
-            <svg class="ico ico-sm" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="23 4 23 10 17 10"/><path d="M20.49 15a9 9 0 1 1-2.12-9.36L23 10"/></svg>
-            <span>Refresh</span>
-          </button>
-          <button type="button" id="btnSaveItrHistory" class="btn btn-dark-pill">Simpan Permintaan ITR</button>
-          <button type="button" id="btnPrintItr" class="btn btn-outline-pill">
-            <svg class="ico ico-sm" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="6 9 6 2 18 2 18 9"/><path d="M6 18H4a2 2 0 0 1-2-2v-5a2 2 0 0 1 2-2h16a2 2 0 0 1 2 2v5a2 2 0 0 1-2 2h-2"/><rect x="6" y="14" width="12" height="8"/></svg>
-            <span>Cetak Form ITR</span>
-          </button>
-        </div>
-      </header>
-
-      <main id="main-content" class="main-flow">
-        <!-- BAR KONTROL MINIMALIS: SPK, BOM, STOCK PRD & WHS -->
-        <section class="compact-control card" aria-label="Kontrol SPK, BOM, dan Stock">
-          <div class="compact-top-row">
-            <div class="compact-field">
-              <label for="inputSpkDate">Tanggal SPK</label>
-              <input type="date" id="inputSpkDate" class="form-control form-control-xs" value="2026-12-10" />
-              <span id="spkSourceStatus" class="source-hint">Memuat...</span>
-            </div>
-
-            <div class="compact-field compact-field-bom">
-              <div class="compact-label-row">
-                <label for="selectBomVersion">Versi BOM</label>
-                <button type="button" id="btnManageBomInline" class="text-link-btn">+ Kelola</button>
-              </div>
-              <select id="selectBomVersion" class="form-control form-control-xs">
-                <option value="1">BOM 1 (Utama)</option>
-              </select>
-              <span id="bomStatusHint" class="source-hint"></span>
-            </div>
-
-            <div class="compact-field">
-              <label for="inputPrdDate">Stock PRD</label>
-              <input type="date" id="inputPrdDate" class="form-control form-control-xs" value="2026-12-09" />
-              <span id="prdStatusHint" class="source-hint"></span>
-            </div>
-
-            <div class="compact-field">
-              <label for="inputWrhDate">Stock WHS</label>
-              <input type="date" id="inputWrhDate" class="form-control form-control-xs" value="2026-12-09" />
-              <span id="wrhStatusHint" class="source-hint"></span>
-            </div>
-
-            <div class="compact-spk-summary">
-              <span class="total-box-chip">Total SPK: <strong id="totalSpkBoxes">0 Box</strong></span>
-              <button type="button" id="btnSaveSpkD1" class="btn btn-xs btn-dark">Simpan SPK</button>
-            </div>
+    <div class="app-frame">
+      <!-- Floating Soft Deep-Green Icon Rail -->
+      <aside class="icon-rail" aria-label="Navigasi utama">
+        <div class="rail-top">
+          <div class="rail-brand-dot" title="PT Agrinesia Raya">
+            <img src="assets/logo-agrinesia.jpg" alt="Agrinesia" width="44" height="44" class="rail-mini-logo" />
           </div>
 
-          <div id="spkVariantsGrid" class="spk-strip"></div>
-        </section>
+          <nav class="rail-nav" aria-label="Menu aplikasi">
+            <span class="rail-btn rail-btn-active" aria-current="page" title="Dashboard ITR RMPM">
+              <svg class="ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 9l9-7 9 7v11a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/><polyline points="9 22 9 12 15 12 15 22"/></svg>
+              <span class="rail-label">ITR RMPM</span>
+            </span>
 
-        <!-- FOKUS UTAMA: LIST RMPM & ANGKA FINAL ITR -->
-        <section class="step-card card main-table-card" aria-labelledby="step3Title">
-          <div class="step-head compact-step-head">
-            <div class="step-title-wrap">
-              <svg class="ico ico-title" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><polyline points="14 2 14 8 20 8"/><line x1="16" y1="13" x2="8" y2="13"/><line x1="16" y1="17" x2="8" y2="17"/></svg>
-              <h2 id="step3Title" class="step-title">List RMPM &amp; Final ITR</h2>
-            </div>
-            <div class="step-controls">
-              <button type="button" id="btnResetFinalAdjust" class="btn btn-sm btn-ghost">Reset Adjust</button>
-              <button type="button" id="btnExportCsv" class="btn btn-sm btn-outline-soft">
-                <svg class="ico ico-sm" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" y1="15" x2="12" y2="3"/></svg>
-                <span>Export CSV</span>
-              </button>
-            </div>
-          </div>
-
-        <!-- Ringkasan Cepat + Filter -->
-        <div class="table-toolbar">
-          <div class="filter-tabs" role="tablist" aria-label="Filter status RMPM">
-            <button type="button" role="tab" aria-selected="true" class="filter-tab active" data-filter="all">
-              Semua <span class="tab-count" id="countAll">0</span>
+            <button type="button" id="btnOpenBomDb" class="rail-btn" data-menu-key="bom_db" title="Kelola BOM">
+              <svg class="ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polygon points="12 2 2 7 12 12 22 7 12 2"/><polyline points="2 17 12 22 22 17"/><polyline points="2 12 12 17 22 12"/></svg>
+              <span class="rail-label menu-label">Kelola BOM</span>
             </button>
-            <button type="button" role="tab" aria-selected="false" class="filter-tab tab-danger" data-filter="need_itr">
-              Perlu ITR <span class="tab-count" id="countNeedItr">0</span>
+
+            <button type="button" id="btnOpenHistory" class="rail-btn" data-menu-key="history" title="History SPK & ITR">
+              <svg class="ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="9"/><polyline points="12 7 12 12 15 15"/></svg>
+              <span class="rail-label menu-label">History</span>
             </button>
-            <button type="button" role="tab" aria-selected="false" class="filter-tab tab-success" data-filter="safe">
-              Stok Aman <span class="tab-count" id="countSafe">0</span>
+
+            <button type="button" id="btnRefreshAll" class="rail-btn" data-menu-key="sync" title="Refresh Data">
+              <svg class="ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="23 4 23 10 17 10"/><path d="M20.49 15a9 9 0 1 1-2.12-9.36L23 10"/></svg>
+              <span class="rail-label menu-label">Refresh</span>
             </button>
-            <button type="button" role="tab" aria-selected="false" class="filter-tab tab-warning" data-filter="wrh_short">
-              WHS Kurang <span class="tab-count" id="countWrhShort">0</span>
+
+            <button type="button" id="btnOpenMasterAdmin" class="rail-btn rail-btn-admin hidden" title="Master Admin">
+              <svg class="ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"/></svg>
+              <span class="rail-label">Admin</span>
             </button>
+          </nav>
+        </div>
+
+        <div class="rail-bottom">
+          <button type="button" id="btnLogout" class="rail-btn rail-btn-logout" title="Keluar dari akun">
+            <svg class="ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4"/><polyline points="16 17 21 12 16 7"/><line x1="21" y1="12" x2="9" y2="12"/></svg>
+            <span class="rail-label">Keluar</span>
+          </button>
+        </div>
+      </aside>
+
+      <!-- Main Workspace -->
+      <div class="workspace">
+        <header class="workspace-header">
+          <div class="header-left">
+            <div class="header-logo-chip">
+              <img src="assets/logo-agrinesia.jpg" alt="Agrinesia" width="96" height="30" class="header-logo" />
+            </div>
+            <div class="workspace-greeting">
+              <span id="greetingTimeLabel" class="greeting-kicker">Selamat Pagi,</span>
+              <h1 id="headerAppTitle" class="greeting-title">Kebutuhan RMPM &amp; Final ITR</h1>
+              <p id="headerPortalSubtitle" class="greeting-sub sr-only">PT Agrinesia Raya | Unit Produksi Makassar</p>
+            </div>
           </div>
 
-          <div class="toolbar-right">
-            <div class="search-box">
+          <div class="header-right">
+            <div class="top-search-pill">
+              <svg class="ico ico-sm" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="11" cy="11" r="8"/><line x1="21" y1="21" x2="16.65" y2="16.65"/></svg>
               <label for="searchInput" class="sr-only">Cari Kode SAP atau Bahan Baku</label>
               <input type="search" id="searchInput" placeholder="Cari Kode SAP atau Bahan Baku..." />
             </div>
-            <label for="categoryFilter" class="sr-only">Filter kategori SAP</label>
-            <select id="categoryFilter" class="form-control form-control-sm">
-              <option value="ALL">Semua Kategori</option>
-              <option value="RM">RM: Raw Material</option>
-              <option value="PM">PM: Packaging</option>
-              <option value="PP">PP: Premix</option>
-              <option value="LV">LV: Lapis / Olahan</option>
-              <option value="OTHER">Lainnya</option>
-            </select>
+
+            <div id="syncStatus" class="sync-pill syncing" role="status" aria-live="polite">
+              <span class="status-dot" aria-hidden="true"></span>
+              <span id="syncText">Menghubungkan...</span>
+            </div>
+
+            <button type="button" id="btnRefreshTop" class="icon-circle-btn" title="Muat ulang semua data" aria-label="Muat ulang data">
+              <svg class="ico ico-sm" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="23 4 23 10 17 10"/><path d="M20.49 15a9 9 0 1 1-2.12-9.36L23 10"/></svg>
+            </button>
+
+            <div class="user-chip">
+              <span id="userAvatarInitials" class="user-avatar" aria-hidden="true">AG</span>
+              <div class="user-chip-info">
+                <span id="userDisplayName" class="user-chip-name">Pengguna</span>
+                <span id="userDisplayDept" class="user-chip-dept">Produksi</span>
+              </div>
+            </div>
           </div>
-        </div>
+        </header>
+
+        <main id="main-content" class="main-flow">
+          <!-- BENTO ROW: Soft Deep-Green Overview Control Card + 2 Compact Action Cards -->
+          <section class="bento-top-grid" aria-label="Kontrol SPK, BOM, Stock, dan Aksi Cepat">
+            <div class="hero-control-card compact-control">
+              <div class="hero-card-head">
+                <div class="hero-card-title-group">
+                  <span class="hero-card-label">Kontrol SPK, BOM &amp; Stock</span>
+                  <span class="total-box-chip">Total SPK: <strong id="totalSpkBoxes">0 Box</strong></span>
+                </div>
+                <button type="button" id="btnSaveSpkD1" class="btn btn-xs btn-glass-white">Simpan SPK</button>
+              </div>
+
+              <div class="compact-top-row">
+                <div class="compact-field">
+                  <label for="inputSpkDate">Tanggal SPK</label>
+                  <input type="date" id="inputSpkDate" class="form-control form-control-xs" value="2026-12-10" />
+                  <span id="spkSourceStatus" class="source-hint">Memuat...</span>
+                </div>
+
+                <div class="compact-field compact-field-bom">
+                  <div class="compact-label-row">
+                    <label for="selectBomVersion">Versi BOM</label>
+                    <button type="button" id="btnManageBomInline" class="text-link-light">+ Kelola</button>
+                  </div>
+                  <select id="selectBomVersion" class="form-control form-control-xs">
+                    <option value="1">BOM 1 (Utama)</option>
+                  </select>
+                  <span id="bomStatusHint" class="source-hint"></span>
+                </div>
+
+                <div class="compact-field">
+                  <label for="inputPrdDate">Stock PRD</label>
+                  <input type="date" id="inputPrdDate" class="form-control form-control-xs" value="2026-12-09" />
+                  <span id="prdStatusHint" class="source-hint"></span>
+                </div>
+
+                <div class="compact-field">
+                  <label for="inputWrhDate">Stock WHS</label>
+                  <input type="date" id="inputWrhDate" class="form-control form-control-xs" value="2026-12-09" />
+                  <span id="wrhStatusHint" class="source-hint"></span>
+                </div>
+              </div>
+
+              <div id="spkVariantsGrid" class="spk-strip"></div>
+            </div>
+
+            <div class="bento-action-stack">
+              <div class="bento-pill-card bento-green-card">
+                <div class="bento-icon-box" aria-hidden="true">
+                  <svg class="ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M19 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h11l5 5v11a2 2 0 0 1-2 2z"/><polyline points="17 21 17 13 7 13 7 21"/><polyline points="7 3 7 8 15 8"/></svg>
+                </div>
+                <div class="bento-pill-body">
+                  <span class="bento-pill-kicker">Arsip Harian</span>
+                  <button type="button" id="btnSaveItrHistory" class="btn btn-dark-pill">Simpan Permintaan ITR</button>
+                </div>
+              </div>
+
+              <div class="bento-pill-card bento-warm-card">
+                <div class="bento-icon-box" aria-hidden="true">
+                  <svg class="ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polyline points="6 9 6 2 18 2 18 9"/><path d="M6 18H4a2 2 0 0 1-2-2v-5a2 2 0 0 1 2-2h16a2 2 0 0 1 2 2v5a2 2 0 0 1-2 2h-2"/><rect x="6" y="14" width="12" height="8"/></svg>
+                </div>
+                <div class="bento-pill-body">
+                  <span class="bento-pill-kicker">Dokumen &amp; Ekspor</span>
+                  <div class="bento-warm-actions">
+                    <button type="button" id="btnPrintItr" class="btn btn-outline-pill">Cetak Form ITR</button>
+                    <button type="button" id="btnExportCsv" class="btn btn-sm btn-warm-ghost">CSV</button>
+                  </div>
+                </div>
+              </div>
+            </div>
+          </section>
+
+          <!-- FOKUS UTAMA: LIST RMPM & ANGKA FINAL ITR -->
+          <section class="step-card card main-table-card" aria-labelledby="step3Title">
+            <div class="step-head compact-step-head">
+              <div class="step-title-wrap">
+                <svg class="ico ico-title" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><polyline points="14 2 14 8 20 8"/><line x1="16" y1="13" x2="8" y2="13"/><line x1="16" y1="17" x2="8" y2="17"/></svg>
+                <h2 id="step3Title" class="step-title">List RMPM &amp; Final ITR</h2>
+              </div>
+              <div class="step-controls">
+                <label for="categoryFilter" class="sr-only">Filter kategori SAP</label>
+                <select id="categoryFilter" class="form-control form-control-sm">
+                  <option value="ALL">Semua Kategori</option>
+                  <option value="RM">RM: Raw Material</option>
+                  <option value="PM">PM: Packaging</option>
+                  <option value="PP">PP: Premix</option>
+                  <option value="LV">LV: Lapis / Olahan</option>
+                  <option value="OTHER">Lainnya</option>
+                </select>
+                <button type="button" id="btnResetFinalAdjust" class="btn btn-sm btn-ghost">Reset Adjust</button>
+              </div>
+            </div>
+
+            <!-- Ringkasan Cepat + Filter -->
+            <div class="table-toolbar">
+              <div class="filter-tabs" role="tablist" aria-label="Filter status RMPM">
+                <button type="button" role="tab" aria-selected="true" class="filter-tab active" data-filter="all">
+                  Semua <span class="tab-count" id="countAll">0</span>
+                </button>
+                <button type="button" role="tab" aria-selected="false" class="filter-tab tab-danger" data-filter="need_itr">
+                  Perlu ITR <span class="tab-count" id="countNeedItr">0</span>
+                </button>
+                <button type="button" role="tab" aria-selected="false" class="filter-tab tab-success" data-filter="safe">
+                  Stok Aman <span class="tab-count" id="countSafe">0</span>
+                </button>
+                <button type="button" role="tab" aria-selected="false" class="filter-tab tab-warning" data-filter="wrh_short">
+                  WHS Kurang <span class="tab-count" id="countWrhShort">0</span>
+                </button>
+              </div>
+            </div>
 
         <div class="print-only-header">
           <img src="assets/logo-agrinesia.jpg" alt="Agrinesia" width="105" height="33" />
@@ -350,9 +375,10 @@
       </section>
     </main>
 
-      <footer class="site-footer">
-        <span>PT Agrinesia Raya | Unit Produksi Makassar</span>
-      </footer>
+        <footer class="site-footer">
+          <span>PT Agrinesia Raya | Unit Produksi Makassar</span>
+        </footer>
+      </div>
     </div>
   </div>
 

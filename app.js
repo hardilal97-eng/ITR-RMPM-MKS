@@ -763,7 +763,7 @@ function updateSavedButtonsUI() {
 
   const btnSpk = document.getElementById('btnSaveSpkD1');
   if (btnSpk) {
-    btnSpk.className = spkSaved ? 'btn btn-xs btn-saved' : 'btn btn-xs btn-dark';
+    btnSpk.className = spkSaved ? 'btn btn-xs btn-saved' : 'btn btn-xs btn-glass-white';
     btnSpk.textContent = spkSaved ? 'SPK Tersimpan (Update)' : 'Simpan SPK';
   }
 
