@@ -136,7 +136,7 @@
       </div>
 
       <nav class="sidebar-nav">
-        <a href="#secOverview" class="side-nav-item active" data-nav="overview">
+        <a href="#secOverview" class="side-nav-item active" data-nav="overview" data-menu-key="overview">
           <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"
             stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
             <rect x="3" y="3" width="7" height="9" rx="1"></rect>
@@ -144,10 +144,10 @@
             <rect x="14" y="12" width="7" height="9" rx="1"></rect>
             <rect x="3" y="16" width="7" height="5" rx="1"></rect>
           </svg>
-          <span>Overview</span>
+          <span class="menu-label">Overview</span>
         </a>
 
-        <a href="#secParams" class="side-nav-item" data-nav="params">
+        <a href="#secParams" class="side-nav-item" data-nav="params" data-menu-key="params">
           <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"
             stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
             <rect x="3" y="4" width="18" height="18" rx="2" ry="2"></rect>
@@ -155,38 +155,39 @@
             <line x1="8" y1="2" x2="8" y2="6"></line>
             <line x1="3" y1="10" x2="21" y2="10"></line>
           </svg>
-          <span>Parameter</span>
+          <span class="menu-label">Parameter</span>
         </a>
 
-        <a href="#secSpk" class="side-nav-item" data-nav="spk">
+        <a href="#secSpk" class="side-nav-item" data-nav="spk" data-menu-key="spk">
           <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"
             stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
             <path d="M11 4H4a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2v-7"></path>
             <path d="M18.5 2.5a2.121 2.121 0 0 1 3 3L12 15l-4 1 1-4 9.5-9.5z"></path>
           </svg>
-          <span>Input SPK</span>
+          <span class="menu-label">Input SPK</span>
         </a>
 
-        <a href="#secTable" class="side-nav-item" data-nav="table">
+        <a href="#secTable" class="side-nav-item" data-nav="table" data-menu-key="table">
           <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"
             stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
             <path d="M9 11l3 3L22 4"></path>
             <path d="M21 12v7a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h11"></path>
           </svg>
-          <span>Tabel ITR</span>
+          <span class="menu-label">Tabel ITR</span>
         </a>
 
-        <button type="button" id="btnOpenBomDb" class="side-nav-item" title="Kelola Database BOM di Cloudflare D1">
+        <button type="button" id="btnOpenBomDb" class="side-nav-item" data-menu-key="bom_db"
+          title="Kelola Database BOM di Cloudflare D1">
           <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"
             stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
             <ellipse cx="12" cy="5" rx="9" ry="3"></ellipse>
             <path d="M21 12c0 1.66-4 3-9 3s-9-1.34-9-3"></path>
             <path d="M3 5v14c0 1.66 4 3 9 3s9-1.34 9-3V5"></path>
           </svg>
-          <span id="bomDbBtnLabel">BOM (D1)</span>
+          <span id="bomDbBtnLabel" class="menu-label">BOM (D1)</span>
         </button>
 
-        <button type="button" id="btnRefresh" class="side-nav-item"
+        <button type="button" id="btnRefresh" class="side-nav-item" data-menu-key="sync"
           title="Muat ulang data terbaru dari Google Sheets dan Cloudflare D1">
           <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"
             stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
@@ -194,19 +195,29 @@
             <polyline points="1 20 1 14 7 14"></polyline>
             <path d="M3.51 9a9 9 0 0 1 14.85-3.36L23 10M1 14l4.64 4.36A9 9 0 0 0 20.49 15"></path>
           </svg>
-          <span>Sinkron</span>
+          <span class="menu-label">Sinkron</span>
         </button>
 
         <a href="https://docs.google.com/spreadsheets/d/1zNqfqYFt4DTstU2AnHJFrkgtBH7Ee1mOqw79pHvUxfQ/edit?gid=959296916#gid=959296916"
-          target="_blank" rel="noopener noreferrer" class="side-nav-item" title="Buka Google Spreadsheet asli">
+          target="_blank" rel="noopener noreferrer" class="side-nav-item" data-menu-key="sheet_link"
+          title="Buka Google Spreadsheet asli">
           <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"
             stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
             <path d="M18 13v6a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h6"></path>
             <polyline points="15 3 21 3 21 9"></polyline>
             <line x1="10" y1="14" x2="21" y2="3"></line>
           </svg>
-          <span>Sheet Asli</span>
+          <span class="menu-label">Sheet Asli</span>
         </a>
+
+        <button type="button" id="btnOpenMasterAdmin" class="side-nav-item side-nav-admin hidden"
+          title="Panel Master Admin: Kelola Akses, Menu, dan Portal">
+          <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"
+            stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"></path>
+          </svg>
+          <span>Master Admin</span>
+        </button>
       </nav>
 
       <div class="sidebar-bottom">
@@ -229,7 +240,7 @@
           <img src="assets/logo-agrinesia.jpg" alt="Agrinesia" width="118" height="36" class="mobile-header-logo" />
           <div>
             <h1 id="userGreeting" class="greeting-title">Halo, Tim Produksi!</h1>
-            <p class="greeting-subtitle">Unit Produksi Makassar: Monitoring Kebutuhan RMPM &amp; Perhitungan ITR</p>
+            <p id="headerPortalSubtitle" class="greeting-subtitle">Unit Produksi Makassar: Monitoring Kebutuhan RMPM &amp; Perhitungan ITR</p>
           </div>
         </div>
 
@@ -682,6 +693,145 @@
             </thead>
             <tbody id="bomDbTableBody"></tbody>
           </table>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- Modal Master Admin (Kelola Pengguna, Menu, Hak Akses, & Portal) -->
+  <div id="masterAdminModal" class="modal-backdrop hidden" role="dialog" aria-modal="true"
+    aria-labelledby="masterAdminTitle">
+    <div class="modal-card modal-xl">
+      <div class="modal-header">
+        <div>
+          <span class="badge badge-brand">Master Admin Control Center</span>
+          <h3 id="masterAdminTitle">Pengaturan Akses, Pengguna &amp; Menu Website</h3>
+        </div>
+        <button type="button" id="btnCloseMasterAdmin" class="btn-icon"
+          aria-label="Tutup panel Master Admin">&times;</button>
+      </div>
+
+      <div class="modal-body">
+        <div id="adminFeedback" class="auth-feedback hidden" role="status" aria-live="polite"></div>
+
+        <div class="admin-tabs" role="tablist" aria-label="Menu Master Admin">
+          <button type="button" role="tab" class="admin-tab active" data-admin-tab="users" aria-selected="true">
+            Pengguna &amp; Role
+          </button>
+          <button type="button" role="tab" class="admin-tab" data-admin-tab="menus" aria-selected="false">
+            Konfigurasi Menu Sidebar
+          </button>
+          <button type="button" role="tab" class="admin-tab" data-admin-tab="permissions" aria-selected="false">
+            Hak Akses &amp; Portal
+          </button>
+        </div>
+
+        <!-- Tab 1: Manajemen Pengguna -->
+        <div id="adminPaneUsers" class="admin-pane">
+          <form id="adminAddUserForm" class="admin-add-user-form">
+            <div class="bom-field">
+              <label for="adminNewName">Nama Lengkap</label>
+              <input type="text" id="adminNewName" class="form-control form-control-sm" placeholder="Nama karyawan" required />
+            </div>
+            <div class="bom-field">
+              <label for="adminNewEmail">Email</label>
+              <input type="email" id="adminNewEmail" class="form-control form-control-sm" placeholder="nama@agrinesia.co.id" required />
+            </div>
+            <div class="bom-field">
+              <label for="adminNewDept">Divisi</label>
+              <select id="adminNewDept" class="form-control form-control-sm">
+                <option value="Produksi">Produksi</option>
+                <option value="Gudang (WRH)">Gudang (WRH)</option>
+                <option value="PPIC">PPIC</option>
+                <option value="Admin Operasional">Admin Operasional</option>
+                <option value="Master Admin">Master Admin</option>
+              </select>
+            </div>
+            <div class="bom-field">
+              <label for="adminNewRole">Role</label>
+              <select id="adminNewRole" class="form-control form-control-sm">
+                <option value="staff">Staff</option>
+                <option value="admin">Admin</option>
+                <option value="master_admin">Master Admin</option>
+              </select>
+            </div>
+            <div class="bom-field">
+              <label for="adminNewPass">Kata Sandi</label>
+              <input type="password" id="adminNewPass" class="form-control form-control-sm" placeholder="Min. 6 karakter" minlength="6" required />
+            </div>
+            <div class="bom-field bom-field-submit">
+              <button type="submit" class="btn btn-sm btn-brand">+ Tambah User</button>
+            </div>
+          </form>
+
+          <div class="table-responsive modal-table-scroll">
+            <table class="modal-table">
+              <thead>
+                <tr>
+                  <th scope="col">Pengguna</th>
+                  <th scope="col">Divisi</th>
+                  <th scope="col">Role</th>
+                  <th scope="col">Status</th>
+                  <th scope="col" class="text-right">Aksi</th>
+                </tr>
+              </thead>
+              <tbody id="adminUsersTableBody">
+                <tr><td colspan="5" class="empty-state">Memuat daftar pengguna...</td></tr>
+              </tbody>
+            </table>
+          </div>
+        </div>
+
+        <!-- Tab 2: Konfigurasi Menu Sidebar -->
+        <div id="adminPaneMenus" class="admin-pane hidden">
+          <p class="modal-subtitle">Aktifkan atau sembunyikan menu sidebar serta ubah label menu yang tampil bagi seluruh pengguna.</p>
+          <div id="adminMenuList" class="admin-menu-list"></div>
+          <div class="admin-pane-footer">
+            <button type="button" id="btnSaveMenuConfig" class="btn btn-brand">Simpan Konfigurasi Menu</button>
+          </div>
+        </div>
+
+        <!-- Tab 3: Hak Akses Role & Pengaturan Portal -->
+        <div id="adminPanePermissions" class="admin-pane hidden">
+          <div class="admin-settings-grid">
+            <div class="admin-box">
+              <h4>Hak Akses Role: Admin</h4>
+              <label class="check-row"><input type="checkbox" id="permAdminSpk" /> <span>Input &amp; Simpan SPK Produksi</span></label>
+              <label class="check-row"><input type="checkbox" id="permAdminActual" /> <span>Edit Kolom Aktual ITR</span></label>
+              <label class="check-row"><input type="checkbox" id="permAdminBom" /> <span>Kelola Database BOM (D1)</span></label>
+              <label class="check-row"><input type="checkbox" id="permAdminExport" /> <span>Export CSV &amp; Cetak Form ITR</span></label>
+            </div>
+
+            <div class="admin-box">
+              <h4>Hak Akses Role: Staff</h4>
+              <label class="check-row"><input type="checkbox" id="permStaffSpk" /> <span>Input &amp; Simpan SPK Produksi</span></label>
+              <label class="check-row"><input type="checkbox" id="permStaffActual" /> <span>Edit Kolom Aktual ITR</span></label>
+              <label class="check-row"><input type="checkbox" id="permStaffBom" /> <span>Kelola Database BOM (D1)</span></label>
+              <label class="check-row"><input type="checkbox" id="permStaffExport" /> <span>Export CSV &amp; Cetak Form ITR</span></label>
+            </div>
+          </div>
+
+          <div class="admin-box" style="margin-top:14px;">
+            <h4>Pengaturan Umum Portal</h4>
+            <div class="admin-portal-fields">
+              <div class="bom-field">
+                <label for="cfgAppTitle">Judul Aplikasi</label>
+                <input type="text" id="cfgAppTitle" class="form-control form-control-sm" />
+              </div>
+              <div class="bom-field">
+                <label for="cfgBranchName">Nama Unit / Cabang</label>
+                <input type="text" id="cfgBranchName" class="form-control form-control-sm" />
+              </div>
+            </div>
+            <label class="check-row" style="margin-top:10px;">
+              <input type="checkbox" id="cfgAllowRegister" />
+              <span>Izinkan pendaftaran akun mandiri (tab Registrasi di halaman login)</span>
+            </label>
+          </div>
+
+          <div class="admin-pane-footer">
+            <button type="button" id="btnSavePermConfig" class="btn btn-brand">Simpan Hak Akses &amp; Portal</button>
+          </div>
         </div>
       </div>
     </div>

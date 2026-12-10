@@ -855,6 +855,9 @@ function recalculateAndRender(renderSpkPanel = true) {
     updateSpkHeaderBadges();
   }
   renderTable();
+  if (typeof applyAppConfig === 'function') {
+    applyAppConfig();
+  }
 }
 
 // Modal Rincian BOM per Bahan Baku
@@ -1484,12 +1487,17 @@ function initEventListeners() {
     if (e.key !== 'Escape') return;
     const bomModal = document.getElementById('bomModal');
     const bomDbModal = document.getElementById('bomDbModal');
+    const masterModal = document.getElementById('masterAdminModal');
     if (bomModal && !bomModal.classList.contains('hidden')) {
       closeBomModal();
     }
     if (bomDbModal && !bomDbModal.classList.contains('hidden')) {
       closeBomDbModal();
       document.getElementById('btnOpenBomDb')?.focus();
+    }
+    if (masterModal && !masterModal.classList.contains('hidden')) {
+      masterModal.classList.add('hidden');
+      document.getElementById('btnOpenMasterAdmin')?.focus();
     }
   });
   document.getElementById('bomDbVariantFilter').addEventListener('change', renderBomDbModalTable);
@@ -1582,6 +1590,457 @@ function initEventListeners() {
 const AUTH_TOKEN_KEY = 'agrinesia_itr_auth_token';
 const AUTH_USER_KEY = 'agrinesia_itr_auth_user';
 const LOCAL_USERS_KEY = 'agrinesia_itr_local_users';
+const LOCAL_CONFIG_KEY = 'agrinesia_itr_app_config';
+
+const DEFAULT_CLIENT_CONFIG = {
+  portal: {
+    appTitle: 'Kebutuhan RMPM & Perhitungan ITR',
+    branchName: 'Unit Produksi Makassar',
+    allowSelfRegister: true
+  },
+  menus: [
+    { key: 'overview', label: 'Overview', enabled: true },
+    { key: 'params', label: 'Parameter', enabled: true },
+    { key: 'spk', label: 'Input SPK', enabled: true },
+    { key: 'table', label: 'Tabel ITR', enabled: true },
+    { key: 'bom_db', label: 'BOM (D1)', enabled: true },
+    { key: 'sync', label: 'Sinkron', enabled: true },
+    { key: 'sheet_link', label: 'Sheet Asli', enabled: true }
+  ],
+  rolePermissions: {
+    admin: { canEditSpk: true, canEditActual: true, canManageBom: true, canExportPrint: true },
+    staff: { canEditSpk: true, canEditActual: true, canManageBom: false, canExportPrint: true }
+  }
+};
+
+state.currentUser = null;
+state.appConfig = JSON.parse(JSON.stringify(DEFAULT_CLIENT_CONFIG));
+
+function getAuthHeaders() {
+  const token = localStorage.getItem(AUTH_TOKEN_KEY) || '';
+  return {
+    'Content-Type': 'application/json',
+    Authorization: `Bearer ${token}`
+  };
+}
+
+function getEffectivePermissions(user) {
+  if (!user || user.role === 'master_admin') {
+    return { canEditSpk: true, canEditActual: true, canManageBom: true, canExportPrint: true };
+  }
+  const roleKey = user.role === 'admin' ? 'admin' : 'staff';
+  return state.appConfig.rolePermissions?.[roleKey] || DEFAULT_CLIENT_CONFIG.rolePermissions[roleKey];
+}
+
+function applyAppConfig() {
+  const cfg = state.appConfig || DEFAULT_CLIENT_CONFIG;
+  const user = state.currentUser;
+  const perms = getEffectivePermissions(user);
+  const isMaster = user && user.role === 'master_admin';
+
+  // Portal branding & self-register toggle
+  const subtitle = document.getElementById('headerPortalSubtitle');
+  if (subtitle) {
+    subtitle.textContent = `${cfg.portal.branchName}: ${cfg.portal.appTitle}`;
+  }
+  const allowReg = cfg.portal.allowSelfRegister !== false;
+  document.getElementById('tabRegister')?.classList.toggle('hidden', !allowReg);
+  document.getElementById('linkToRegister')?.closest('.auth-switch-hint')?.classList.toggle('hidden', !allowReg);
+  if (!allowReg && !document.getElementById('formRegister')?.classList.contains('hidden')) {
+    switchAuthTab('login');
+  }
+
+  // Sidebar dynamic menus (enabled + custom label)
+  const menuMap = {};
+  (cfg.menus || []).forEach((m) => {
+    menuMap[m.key] = m;
+  });
+
+  document.querySelectorAll('.side-nav-item[data-menu-key]').forEach((el) => {
+    const key = el.getAttribute('data-menu-key');
+    const item = menuMap[key];
+    if (!item) return;
+
+    let visible = item.enabled !== false;
+    if (key === 'bom_db' && !perms.canManageBom) visible = false;
+    el.classList.toggle('hidden', !visible);
+
+    const lbl = el.querySelector('.menu-label');
+    if (lbl && item.label) {
+      lbl.textContent = item.label;
+    }
+  });
+
+  // Master Admin button visibility
+  document.getElementById('btnOpenMasterAdmin')?.classList.toggle('hidden', !isMaster);
+
+  // Enforce role permissions on UI controls
+  document.getElementById('btnSaveSpkD1')?.classList.toggle('hidden', !perms.canEditSpk);
+  document.getElementById('btnClearSpkZero')?.classList.toggle('hidden', !perms.canEditSpk);
+  document.querySelectorAll('.spk-variant-input').forEach((inp) => {
+    inp.disabled = !perms.canEditSpk;
+  });
+
+  document.getElementById('btnExportCsv')?.classList.toggle('hidden', !perms.canExportPrint);
+  document.getElementById('btnPrintItr')?.classList.toggle('hidden', !perms.canExportPrint);
+  document.getElementById('btnHeaderPrint')?.classList.toggle('hidden', !perms.canExportPrint);
+  document.getElementById('btnAnalyticsExport')?.classList.toggle('hidden', !perms.canExportPrint);
+
+  document.querySelectorAll('.actual-input').forEach((inp) => {
+    inp.disabled = !perms.canEditActual;
+  });
+}
+
+async function loadAppConfig() {
+  try {
+    const rawLocal = localStorage.getItem(LOCAL_CONFIG_KEY);
+    if (rawLocal) {
+      state.appConfig = JSON.parse(rawLocal);
+    }
+  } catch (e) {}
+
+  try {
+    if (window.location.protocol.startsWith('http')) {
+      const resp = await fetch('/api/config');
+      if (resp.ok) {
+        const data = await resp.json();
+        if (data.ok && data.config) {
+          state.appConfig = data.config;
+          try {
+            localStorage.setItem(LOCAL_CONFIG_KEY, JSON.stringify(data.config));
+          } catch (e) {}
+        }
+      }
+    }
+  } catch (e) {}
+
+  applyAppConfig();
+}
+
+function showAdminFeedback(msg, isError = false) {
+  const box = document.getElementById('adminFeedback');
+  if (!box) return;
+  box.textContent = msg;
+  box.className = `auth-feedback ${isError ? 'is-error' : 'is-success'}`;
+  box.classList.remove('hidden');
+}
+
+function clearAdminFeedback() {
+  document.getElementById('adminFeedback')?.classList.add('hidden');
+}
+
+function switchAdminTab(tabName) {
+  document.querySelectorAll('.admin-tab').forEach((btn) => {
+    const active = btn.getAttribute('data-admin-tab') === tabName;
+    btn.classList.toggle('active', active);
+    btn.setAttribute('aria-selected', String(active));
+  });
+  document.getElementById('adminPaneUsers')?.classList.toggle('hidden', tabName !== 'users');
+  document.getElementById('adminPaneMenus')?.classList.toggle('hidden', tabName !== 'menus');
+  document.getElementById('adminPanePermissions')?.classList.toggle('hidden', tabName !== 'permissions');
+  clearAdminFeedback();
+}
+
+async function fetchAdminUsersList() {
+  const token = localStorage.getItem(AUTH_TOKEN_KEY) || '';
+  if (window.location.protocol.startsWith('http') && !token.startsWith('local_')) {
+    const resp = await fetch('/api/admin/users', { headers: getAuthHeaders() });
+    if (resp.status !== 503) {
+      const data = await resp.json();
+      if (!data.ok) throw new Error(data.error || 'Gagal memuat pengguna');
+      return data.users || [];
+    }
+  }
+  return getLocalUsers();
+}
+
+async function renderAdminUsersTable() {
+  const tbody = document.getElementById('adminUsersTableBody');
+  if (!tbody) return;
+  tbody.innerHTML = `<tr><td colspan="5" class="empty-state">Memuat daftar pengguna...</td></tr>`;
+
+  try {
+    const users = await fetchAdminUsersList();
+    if (users.length === 0) {
+      tbody.innerHTML = `<tr><td colspan="5" class="empty-state">Belum ada pengguna terdaftar.</td></tr>`;
+      return;
+    }
+
+    tbody.innerHTML = users
+      .map((u) => {
+        const isSelf = state.currentUser && Number(u.id) === Number(state.currentUser.id);
+        const role = u.role || 'staff';
+        const status = u.status || 'active';
+        return `
+          <tr data-user-id="${u.id}">
+            <td>
+              <strong>${u.fullName}</strong>
+              <span class="admin-user-email">${u.email}</span>
+            </td>
+            <td>
+              <input type="text" class="form-control form-control-sm js-u-dept" value="${u.department || 'Produksi'}" aria-label="Divisi ${u.fullName}" />
+            </td>
+            <td>
+              <select class="form-control form-control-sm js-u-role" aria-label="Role ${u.fullName}" ${isSelf ? 'disabled' : ''}>
+                <option value="master_admin" ${role === 'master_admin' ? 'selected' : ''}>Master Admin</option>
+                <option value="admin" ${role === 'admin' ? 'selected' : ''}>Admin</option>
+                <option value="staff" ${role === 'staff' ? 'selected' : ''}>Staff</option>
+              </select>
+            </td>
+            <td>
+              <select class="form-control form-control-sm js-u-status" aria-label="Status ${u.fullName}" ${isSelf ? 'disabled' : ''}>
+                <option value="active" ${status === 'active' ? 'selected' : ''}>Aktif</option>
+                <option value="suspended" ${status === 'suspended' ? 'selected' : ''}>Nonaktif</option>
+              </select>
+            </td>
+            <td class="text-right">
+              <div class="admin-inline-actions">
+                <button type="button" class="btn btn-sm btn-outline js-u-save" data-id="${u.id}">Simpan</button>
+                ${
+                  isSelf
+                    ? ''
+                    : `<button type="button" class="btn btn-sm btn-ghost js-u-del" data-id="${u.id}">Hapus</button>`
+                }
+              </div>
+            </td>
+          </tr>
+        `;
+      })
+      .join('');
+
+    tbody.querySelectorAll('.js-u-save').forEach((btn) => {
+      btn.addEventListener('click', async () => {
+        const id = Number(btn.getAttribute('data-id'));
+        const tr = btn.closest('tr');
+        const department = tr.querySelector('.js-u-dept').value.trim();
+        const role = tr.querySelector('.js-u-role').value;
+        const status = tr.querySelector('.js-u-status').value;
+
+        try {
+          const token = localStorage.getItem(AUTH_TOKEN_KEY) || '';
+          if (window.location.protocol.startsWith('http') && !token.startsWith('local_')) {
+            const resp = await fetch('/api/admin/users', {
+              method: 'POST',
+              headers: getAuthHeaders(),
+              body: JSON.stringify({ id, department, role, status })
+            });
+            if (resp.status !== 503) {
+              const data = await resp.json();
+              if (!data.ok) throw new Error(data.error || 'Gagal memperbarui user');
+              showAdminFeedback('Hak akses pengguna berhasil diperbarui di Cloudflare D1.');
+              return;
+            }
+          }
+          const list = getLocalUsers().map((u) =>
+            Number(u.id) === id ? { ...u, department, role, status } : u
+          );
+          saveLocalUsers(list);
+          showAdminFeedback('Hak akses pengguna berhasil diperbarui.');
+        } catch (err) {
+          showAdminFeedback(err.message, true);
+        }
+      });
+    });
+
+    tbody.querySelectorAll('.js-u-del').forEach((btn) => {
+      btn.addEventListener('click', async () => {
+        const id = Number(btn.getAttribute('data-id'));
+        try {
+          const token = localStorage.getItem(AUTH_TOKEN_KEY) || '';
+          if (window.location.protocol.startsWith('http') && !token.startsWith('local_')) {
+            const resp = await fetch(`/api/admin/users?id=${encodeURIComponent(id)}`, {
+              method: 'DELETE',
+              headers: getAuthHeaders()
+            });
+            if (resp.status !== 503) {
+              const data = await resp.json();
+              if (!data.ok) throw new Error(data.error || 'Gagal menghapus user');
+              showAdminFeedback('Pengguna berhasil dihapus.');
+              renderAdminUsersTable();
+              return;
+            }
+          }
+          const list = getLocalUsers().filter((u) => Number(u.id) !== id);
+          saveLocalUsers(list);
+          showAdminFeedback('Pengguna berhasil dihapus.');
+          renderAdminUsersTable();
+        } catch (err) {
+          showAdminFeedback(err.message, true);
+        }
+      });
+    });
+  } catch (err) {
+    tbody.innerHTML = `<tr><td colspan="5" class="empty-state">${err.message}</td></tr>`;
+  }
+}
+
+function renderAdminMenusEditor() {
+  const container = document.getElementById('adminMenuList');
+  if (!container) return;
+  const menus = state.appConfig.menus || DEFAULT_CLIENT_CONFIG.menus;
+
+  container.innerHTML = menus
+    .map(
+      (m) => `
+      <div class="admin-menu-row" data-menu-edit="${m.key}">
+        <input type="checkbox" class="js-menu-enabled" id="chkMenu_${m.key}" ${m.enabled !== false ? 'checked' : ''} />
+        <label for="chkMenu_${m.key}" class="sr-only">Aktifkan menu ${m.label}</label>
+        <input type="text" class="form-control form-control-sm js-menu-label" value="${m.label}" aria-label="Label menu ${m.key}" />
+      </div>
+    `
+    )
+    .join('');
+}
+
+function renderAdminPermissionsEditor() {
+  const perms = state.appConfig.rolePermissions || DEFAULT_CLIENT_CONFIG.rolePermissions;
+  const portal = state.appConfig.portal || DEFAULT_CLIENT_CONFIG.portal;
+
+  document.getElementById('permAdminSpk').checked = Boolean(perms.admin?.canEditSpk);
+  document.getElementById('permAdminActual').checked = Boolean(perms.admin?.canEditActual);
+  document.getElementById('permAdminBom').checked = Boolean(perms.admin?.canManageBom);
+  document.getElementById('permAdminExport').checked = Boolean(perms.admin?.canExportPrint);
+
+  document.getElementById('permStaffSpk').checked = Boolean(perms.staff?.canEditSpk);
+  document.getElementById('permStaffActual').checked = Boolean(perms.staff?.canEditActual);
+  document.getElementById('permStaffBom').checked = Boolean(perms.staff?.canManageBom);
+  document.getElementById('permStaffExport').checked = Boolean(perms.staff?.canExportPrint);
+
+  document.getElementById('cfgAppTitle').value = portal.appTitle || '';
+  document.getElementById('cfgBranchName').value = portal.branchName || '';
+  document.getElementById('cfgAllowRegister').checked = portal.allowSelfRegister !== false;
+}
+
+async function persistAppConfig(nextConfig, successMsg) {
+  state.appConfig = nextConfig;
+  try {
+    localStorage.setItem(LOCAL_CONFIG_KEY, JSON.stringify(nextConfig));
+  } catch (e) {}
+
+  const token = localStorage.getItem(AUTH_TOKEN_KEY) || '';
+  if (window.location.protocol.startsWith('http') && !token.startsWith('local_')) {
+    const resp = await fetch('/api/admin/config', {
+      method: 'POST',
+      headers: getAuthHeaders(),
+      body: JSON.stringify(nextConfig)
+    });
+    if (resp.status !== 503) {
+      const data = await resp.json();
+      if (!data.ok) throw new Error(data.error || 'Gagal menyimpan pengaturan ke D1');
+    }
+  }
+
+  applyAppConfig();
+  showAdminFeedback(successMsg);
+}
+
+function openMasterAdminModal() {
+  if (!state.currentUser || state.currentUser.role !== 'master_admin') return;
+  switchAdminTab('users');
+  renderAdminUsersTable();
+  renderAdminMenusEditor();
+  renderAdminPermissionsEditor();
+  document.getElementById('masterAdminModal')?.classList.remove('hidden');
+}
+
+function initMasterAdminEvents() {
+  document.getElementById('btnOpenMasterAdmin')?.addEventListener('click', openMasterAdminModal);
+  document.getElementById('btnCloseMasterAdmin')?.addEventListener('click', () => {
+    document.getElementById('masterAdminModal')?.classList.add('hidden');
+  });
+  document.getElementById('masterAdminModal')?.addEventListener('click', (e) => {
+    if (e.target.id === 'masterAdminModal') {
+      document.getElementById('masterAdminModal')?.classList.add('hidden');
+    }
+  });
+
+  document.querySelectorAll('.admin-tab').forEach((btn) => {
+    btn.addEventListener('click', () => switchAdminTab(btn.getAttribute('data-admin-tab')));
+  });
+
+  document.getElementById('adminAddUserForm')?.addEventListener('submit', async (e) => {
+    e.preventDefault();
+    clearAdminFeedback();
+    const fullName = document.getElementById('adminNewName').value.trim();
+    const email = document.getElementById('adminNewEmail').value.trim().toLowerCase();
+    const department = document.getElementById('adminNewDept').value;
+    const role = document.getElementById('adminNewRole').value;
+    const password = document.getElementById('adminNewPass').value;
+
+    try {
+      const token = localStorage.getItem(AUTH_TOKEN_KEY) || '';
+      if (window.location.protocol.startsWith('http') && !token.startsWith('local_')) {
+        const resp = await fetch('/api/admin/users', {
+          method: 'POST',
+          headers: getAuthHeaders(),
+          body: JSON.stringify({ fullName, email, department, role, password })
+        });
+        if (resp.status !== 503) {
+          const data = await resp.json();
+          if (!data.ok) throw new Error(data.error || 'Gagal menambah pengguna');
+          e.target.reset();
+          showAdminFeedback(`Pengguna ${fullName} berhasil ditambahkan.`);
+          renderAdminUsersTable();
+          return;
+        }
+      }
+      const list = getLocalUsers();
+      if (list.some((u) => u.email === email)) throw new Error('Email sudah terdaftar.');
+      list.push({ id: Date.now(), fullName, email, department, role, status: 'active', password });
+      saveLocalUsers(list);
+      e.target.reset();
+      showAdminFeedback(`Pengguna ${fullName} berhasil ditambahkan.`);
+      renderAdminUsersTable();
+    } catch (err) {
+      showAdminFeedback(err.message, true);
+    }
+  });
+
+  document.getElementById('btnSaveMenuConfig')?.addEventListener('click', async () => {
+    clearAdminFeedback();
+    try {
+      const menus = Array.from(document.querySelectorAll('.admin-menu-row')).map((row) => ({
+        key: row.getAttribute('data-menu-edit'),
+        enabled: row.querySelector('.js-menu-enabled').checked,
+        label: row.querySelector('.js-menu-label').value.trim() || row.getAttribute('data-menu-edit')
+      }));
+      await persistAppConfig({ ...state.appConfig, menus }, 'Konfigurasi menu sidebar berhasil disimpan.');
+    } catch (err) {
+      showAdminFeedback(err.message, true);
+    }
+  });
+
+  document.getElementById('btnSavePermConfig')?.addEventListener('click', async () => {
+    clearAdminFeedback();
+    try {
+      const nextConfig = {
+        ...state.appConfig,
+        rolePermissions: {
+          admin: {
+            canEditSpk: document.getElementById('permAdminSpk').checked,
+            canEditActual: document.getElementById('permAdminActual').checked,
+            canManageBom: document.getElementById('permAdminBom').checked,
+            canExportPrint: document.getElementById('permAdminExport').checked
+          },
+          staff: {
+            canEditSpk: document.getElementById('permStaffSpk').checked,
+            canEditActual: document.getElementById('permStaffActual').checked,
+            canManageBom: document.getElementById('permStaffBom').checked,
+            canExportPrint: document.getElementById('permStaffExport').checked
+          }
+        },
+        portal: {
+          appTitle: document.getElementById('cfgAppTitle').value.trim() || DEFAULT_CLIENT_CONFIG.portal.appTitle,
+          branchName: document.getElementById('cfgBranchName').value.trim() || DEFAULT_CLIENT_CONFIG.portal.branchName,
+          allowSelfRegister: document.getElementById('cfgAllowRegister').checked
+        }
+      };
+      await persistAppConfig(nextConfig, 'Hak akses role dan pengaturan portal berhasil disimpan.');
+    } catch (err) {
+      showAdminFeedback(err.message, true);
+    }
+  });
+}
 
 function showAuthFeedback(message, isError = true) {
   const box = document.getElementById('authFeedback');
@@ -1616,14 +2075,23 @@ function getInitials(fullName) {
 
 let dashboardInitialized = false;
 function enterDashboard(user) {
+  state.currentUser = user;
   const firstName = String(user.fullName || 'Tim Produksi').trim().split(/\s+/)[0];
+  const roleLabel =
+    user.role === 'master_admin'
+      ? 'Master Admin'
+      : user.role === 'admin'
+        ? 'Admin'
+        : user.department || 'Staff';
   document.getElementById('userGreeting').textContent = `Halo, ${firstName}!`;
   document.getElementById('userDisplayName').textContent = user.fullName || 'Pengguna';
-  document.getElementById('userDisplayDept').textContent = user.department || 'Produksi';
+  document.getElementById('userDisplayDept').textContent = roleLabel;
   document.getElementById('userAvatarInitials').textContent = getInitials(user.fullName);
 
   document.getElementById('authPortal').classList.add('hidden');
   document.getElementById('appShell').classList.remove('hidden');
+
+  applyAppConfig();
 
   if (!dashboardInitialized) {
     dashboardInitialized = true;
@@ -1656,7 +2124,20 @@ async function handleLogout() {
 
 function getLocalUsers() {
   try {
-    return JSON.parse(localStorage.getItem(LOCAL_USERS_KEY) || '[]');
+    const list = JSON.parse(localStorage.getItem(LOCAL_USERS_KEY) || '[]');
+    if (!list.some((u) => u.role === 'master_admin')) {
+      list.unshift({
+        id: 1,
+        fullName: 'Master Admin Agrinesia',
+        email: 'admin@agrinesia.co.id',
+        department: 'Master Admin',
+        role: 'master_admin',
+        status: 'active',
+        password: 'AdminAgrinesia2026!'
+      });
+      localStorage.setItem(LOCAL_USERS_KEY, JSON.stringify(list));
+    }
+    return list;
   } catch (e) {
     return [];
   }
@@ -1712,12 +2193,12 @@ function initAuthPortal() {
         if (users.some((u) => u.email === email)) {
           throw new Error('Email sudah terdaftar. Silakan masuk.');
         }
-        const newUser = { id: Date.now(), fullName, email, department, password };
+        const newUser = { id: Date.now(), fullName, email, department, role: 'staff', status: 'active', password };
         users.push(newUser);
         saveLocalUsers(users);
         result = {
           token: `local_${Date.now()}`,
-          user: { id: newUser.id, fullName, email, department }
+          user: { id: newUser.id, fullName, email, department, role: 'staff', status: 'active' }
         };
       }
 
@@ -1763,9 +2244,17 @@ function initAuthPortal() {
         const users = getLocalUsers();
         const found = users.find((u) => u.email === email && u.password === password);
         if (!found) throw new Error('Email atau kata sandi salah. Belum punya akun? Klik Registrasi.');
+        if (found.status === 'suspended') throw new Error('Akun Anda dinonaktifkan oleh Master Admin.');
         result = {
           token: `local_${Date.now()}`,
-          user: { id: found.id, fullName: found.fullName, email: found.email, department: found.department }
+          user: {
+            id: found.id,
+            fullName: found.fullName,
+            email: found.email,
+            department: found.department,
+            role: found.role || 'staff',
+            status: found.status || 'active'
+          }
         };
       }
 
@@ -1822,8 +2311,10 @@ async function restoreSessionOrShowAuth() {
   enterDashboard(cachedUser);
 }
 
-document.addEventListener('DOMContentLoaded', () => {
+document.addEventListener('DOMContentLoaded', async () => {
   initEventListeners();
   initAuthPortal();
+  initMasterAdminEvents();
+  await loadAppConfig();
   restoreSessionOrShowAuth();
 });

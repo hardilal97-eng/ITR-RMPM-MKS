@@ -45,6 +45,37 @@ async function verifyPassword(password, storedHash) {
   return computed === storedHash;
 }
 
+const DEFAULT_APP_CONFIG = {
+  portal: {
+    appTitle: 'Kebutuhan RMPM & Perhitungan ITR',
+    branchName: 'Unit Produksi Makassar',
+    allowSelfRegister: true
+  },
+  menus: [
+    { key: 'overview', label: 'Overview', enabled: true },
+    { key: 'params', label: 'Parameter', enabled: true },
+    { key: 'spk', label: 'Input SPK', enabled: true },
+    { key: 'table', label: 'Tabel ITR', enabled: true },
+    { key: 'bom_db', label: 'BOM (D1)', enabled: true },
+    { key: 'sync', label: 'Sinkron', enabled: true },
+    { key: 'sheet_link', label: 'Sheet Asli', enabled: true }
+  ],
+  rolePermissions: {
+    admin: {
+      canEditSpk: true,
+      canEditActual: true,
+      canManageBom: true,
+      canExportPrint: true
+    },
+    staff: {
+      canEditSpk: true,
+      canEditActual: true,
+      canManageBom: false,
+      canExportPrint: true
+    }
+  }
+};
+
 async function ensureAuthTables(db) {
   await db
     .prepare(
@@ -53,11 +84,21 @@ async function ensureAuthTables(db) {
         full_name TEXT NOT NULL,
         email TEXT NOT NULL UNIQUE,
         department TEXT NOT NULL DEFAULT 'Produksi',
+        role TEXT NOT NULL DEFAULT 'staff',
+        status TEXT NOT NULL DEFAULT 'active',
         password_hash TEXT NOT NULL,
         created_at TEXT DEFAULT (datetime('now'))
       )`
     )
     .run();
+
+  // Safe migration for existing D1 tables created before role/status columns existed
+  try {
+    await db.prepare("ALTER TABLE users ADD COLUMN role TEXT NOT NULL DEFAULT 'staff'").run();
+  } catch (e) {}
+  try {
+    await db.prepare("ALTER TABLE users ADD COLUMN status TEXT NOT NULL DEFAULT 'active'").run();
+  } catch (e) {}
 
   await db
     .prepare(
@@ -69,6 +110,87 @@ async function ensureAuthTables(db) {
       )`
     )
     .run();
+
+  await db
+    .prepare(
+      `CREATE TABLE IF NOT EXISTS app_settings (
+        setting_key TEXT PRIMARY KEY,
+        setting_value TEXT NOT NULL,
+        updated_at TEXT DEFAULT (datetime('now'))
+      )`
+    )
+    .run();
+
+  // Ensure default Master Admin exists
+  const masterExists = await db
+    .prepare("SELECT id FROM users WHERE role = 'master_admin' LIMIT 1")
+    .first();
+  if (!masterExists) {
+    const defaultEmail = 'admin@agrinesia.co.id';
+    const existingAdmin = await db.prepare('SELECT id FROM users WHERE email = ?1').bind(defaultEmail).first();
+    if (existingAdmin) {
+      await db.prepare("UPDATE users SET role = 'master_admin', status = 'active' WHERE id = ?1")
+        .bind(existingAdmin.id)
+        .run();
+    } else {
+      const hash = await hashPassword('AdminAgrinesia2026!');
+      await db
+        .prepare(
+          "INSERT INTO users (full_name, email, department, role, status, password_hash) VALUES (?1, ?2, ?3, 'master_admin', 'active', ?4)"
+        )
+        .bind('Master Admin Agrinesia', defaultEmail, 'Master Admin', hash)
+        .run();
+    }
+  }
+}
+
+async function getAppConfigFromDb(db) {
+  if (!db) return DEFAULT_APP_CONFIG;
+  try {
+    await ensureAuthTables(db);
+    const row = await db
+      .prepare("SELECT setting_value AS val FROM app_settings WHERE setting_key = 'app_config'")
+      .first();
+    if (!row || !row.val) return DEFAULT_APP_CONFIG;
+    const parsed = JSON.parse(row.val);
+    return {
+      portal: { ...DEFAULT_APP_CONFIG.portal, ...(parsed.portal || {}) },
+      menus: Array.isArray(parsed.menus) && parsed.menus.length > 0 ? parsed.menus : DEFAULT_APP_CONFIG.menus,
+      rolePermissions: {
+        admin: { ...DEFAULT_APP_CONFIG.rolePermissions.admin, ...(parsed.rolePermissions?.admin || {}) },
+        staff: { ...DEFAULT_APP_CONFIG.rolePermissions.staff, ...(parsed.rolePermissions?.staff || {}) }
+      }
+    };
+  } catch (e) {
+    return DEFAULT_APP_CONFIG;
+  }
+}
+
+async function getSessionUser(request, db) {
+  const token = getBearerToken(request);
+  if (!token || !db) return null;
+  await ensureAuthTables(db);
+  const row = await db
+    .prepare(
+      `SELECT u.id, u.full_name AS fullName, u.email, u.department, u.role, u.status, s.expires_at AS expiresAt
+       FROM sessions s
+       JOIN users u ON u.id = s.user_id
+       WHERE s.token = ?1`
+    )
+    .bind(token)
+    .first();
+
+  if (!row || row.status !== 'active' || new Date(row.expiresAt).getTime() < Date.now()) {
+    return null;
+  }
+  return {
+    id: row.id,
+    fullName: row.fullName,
+    email: row.email,
+    department: row.department,
+    role: row.role || 'staff',
+    status: row.status || 'active'
+  };
 }
 
 function getBearerToken(request) {
@@ -184,12 +306,26 @@ export default {
       return new Response(null, { status: 204, headers: CORS_HEADERS });
     }
 
+    // Public app config (menu visibility, portal title, registration toggle, role permissions)
+    if (url.pathname === '/api/config' && request.method === 'GET') {
+      const config = await getAppConfigFromDb(env.DB);
+      return jsonResponse({ ok: true, d1Bound: Boolean(env.DB), config });
+    }
+
     // Auth endpoints backed by Cloudflare D1 (users + sessions)
     if (url.pathname === '/api/auth/register' && request.method === 'POST') {
       if (!env.DB) {
         return jsonResponse({ ok: false, error: 'Database D1 belum terhubung.' }, 503);
       }
       try {
+        const cfg = await getAppConfigFromDb(env.DB);
+        if (cfg.portal.allowSelfRegister === false) {
+          return jsonResponse(
+            { ok: false, error: 'Registrasi mandiri ditutup oleh Master Admin. Hubungi admin untuk pembuatan akun.' },
+            403
+          );
+        }
+
         const body = await request.json();
         const fullName = String(body.fullName || '').trim();
         const email = String(body.email || '').trim().toLowerCase();
@@ -214,7 +350,7 @@ export default {
 
         const passwordHash = await hashPassword(password);
         const inserted = await env.DB.prepare(
-          'INSERT INTO users (full_name, email, department, password_hash) VALUES (?1, ?2, ?3, ?4)'
+          "INSERT INTO users (full_name, email, department, role, status, password_hash) VALUES (?1, ?2, ?3, 'staff', 'active', ?4)"
         )
           .bind(fullName, email, department, passwordHash)
           .run();
@@ -229,7 +365,7 @@ export default {
         return jsonResponse({
           ok: true,
           token,
-          user: { id: userId, fullName, email, department }
+          user: { id: userId, fullName, email, department, role: 'staff', status: 'active' }
         });
       } catch (err) {
         return jsonResponse({ ok: false, error: err.message }, 500);
@@ -251,13 +387,17 @@ export default {
 
         await ensureAuthTables(env.DB);
         const user = await env.DB.prepare(
-          'SELECT id, full_name AS fullName, email, department, password_hash AS passwordHash FROM users WHERE email = ?1'
+          'SELECT id, full_name AS fullName, email, department, role, status, password_hash AS passwordHash FROM users WHERE email = ?1'
         )
           .bind(email)
           .first();
 
         if (!user || !(await verifyPassword(password, user.passwordHash))) {
           return jsonResponse({ ok: false, error: 'Email atau kata sandi salah.' }, 401);
+        }
+
+        if (user.status !== 'active') {
+          return jsonResponse({ ok: false, error: 'Akun Anda dinonaktifkan oleh Master Admin.' }, 403);
         }
 
         const token = generateToken();
@@ -269,7 +409,14 @@ export default {
         return jsonResponse({
           ok: true,
           token,
-          user: { id: user.id, fullName: user.fullName, email: user.email, department: user.department }
+          user: {
+            id: user.id,
+            fullName: user.fullName,
+            email: user.email,
+            department: user.department,
+            role: user.role || 'staff',
+            status: user.status || 'active'
+          }
         });
       } catch (err) {
         return jsonResponse({ ok: false, error: err.message }, 500);
@@ -281,26 +428,9 @@ export default {
         return jsonResponse({ ok: false, d1Bound: false }, 200);
       }
       try {
-        const token = getBearerToken(request);
-        if (!token) return jsonResponse({ ok: false, error: 'Sesi tidak ditemukan.' }, 401);
-        await ensureAuthTables(env.DB);
-        const row = await env.DB.prepare(
-          `SELECT u.id, u.full_name AS fullName, u.email, u.department, s.expires_at AS expiresAt
-           FROM sessions s
-           JOIN users u ON u.id = s.user_id
-           WHERE s.token = ?1`
-        )
-          .bind(token)
-          .first();
-
-        if (!row || new Date(row.expiresAt).getTime() < Date.now()) {
-          return jsonResponse({ ok: false, error: 'Sesi sudah berakhir.' }, 401);
-        }
-
-        return jsonResponse({
-          ok: true,
-          user: { id: row.id, fullName: row.fullName, email: row.email, department: row.department }
-        });
+        const user = await getSessionUser(request, env.DB);
+        if (!user) return jsonResponse({ ok: false, error: 'Sesi tidak valid atau berakhir.' }, 401);
+        return jsonResponse({ ok: true, user });
       } catch (err) {
         return jsonResponse({ ok: false, error: err.message }, 500);
       }
@@ -314,6 +444,127 @@ export default {
         }
       }
       return jsonResponse({ ok: true });
+    }
+
+    // Master Admin APIs (strictly requires role === 'master_admin')
+    if (url.pathname === '/api/admin/users') {
+      if (!env.DB) return jsonResponse({ ok: false, error: 'Database D1 belum terhubung.' }, 503);
+      const actor = await getSessionUser(request, env.DB);
+      if (!actor || actor.role !== 'master_admin') {
+        return jsonResponse({ ok: false, error: 'Akses ditolak: khusus Master Admin.' }, 403);
+      }
+
+      try {
+        if (request.method === 'GET') {
+          const { results } = await env.DB.prepare(
+            'SELECT id, full_name AS fullName, email, department, role, status, created_at AS createdAt FROM users ORDER BY id ASC'
+          ).all();
+          return jsonResponse({ ok: true, users: results || [] });
+        }
+
+        if (request.method === 'POST') {
+          const body = await request.json();
+          const id = body.id ? Number(body.id) : null;
+
+          if (id) {
+            const role = ['master_admin', 'admin', 'staff'].includes(body.role) ? body.role : 'staff';
+            const status = body.status === 'suspended' ? 'suspended' : 'active';
+            const department = String(body.department || 'Produksi').trim();
+
+            if (id === actor.id && (role !== 'master_admin' || status !== 'active')) {
+              return jsonResponse({ ok: false, error: 'Tidak dapat menonaktifkan atau menurunkan role akun Master Admin sendiri.' }, 400);
+            }
+
+            await env.DB.prepare('UPDATE users SET role = ?1, status = ?2, department = ?3 WHERE id = ?4')
+              .bind(role, status, department, id)
+              .run();
+
+            if (body.newPassword && String(body.newPassword).length >= 6) {
+              const hash = await hashPassword(String(body.newPassword));
+              await env.DB.prepare('UPDATE users SET password_hash = ?1 WHERE id = ?2').bind(hash, id).run();
+            }
+
+            if (status === 'suspended') {
+              await env.DB.prepare('DELETE FROM sessions WHERE user_id = ?1').bind(id).run();
+            }
+
+            return jsonResponse({ ok: true });
+          }
+
+          // Create new user directly by Master Admin
+          const fullName = String(body.fullName || '').trim();
+          const email = String(body.email || '').trim().toLowerCase();
+          const department = String(body.department || 'Produksi').trim();
+          const role = ['master_admin', 'admin', 'staff'].includes(body.role) ? body.role : 'staff';
+          const password = String(body.password || '');
+
+          if (fullName.length < 2 || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email) || password.length < 6) {
+            return jsonResponse({ ok: false, error: 'Nama, email valid, dan kata sandi minimal 6 karakter wajib diisi.' }, 400);
+          }
+
+          const existing = await env.DB.prepare('SELECT id FROM users WHERE email = ?1').bind(email).first();
+          if (existing) {
+            return jsonResponse({ ok: false, error: 'Email sudah terdaftar.' }, 409);
+          }
+
+          const hash = await hashPassword(password);
+          await env.DB.prepare(
+            "INSERT INTO users (full_name, email, department, role, status, password_hash) VALUES (?1, ?2, ?3, ?4, 'active', ?5)"
+          )
+            .bind(fullName, email, department, role, hash)
+            .run();
+
+          return jsonResponse({ ok: true });
+        }
+
+        if (request.method === 'DELETE') {
+          const id = Number(url.searchParams.get('id'));
+          if (!id) return jsonResponse({ ok: false, error: 'ID pengguna tidak valid.' }, 400);
+          if (id === actor.id) {
+            return jsonResponse({ ok: false, error: 'Tidak dapat menghapus akun Master Admin yang sedang aktif.' }, 400);
+          }
+          await env.DB.prepare('DELETE FROM sessions WHERE user_id = ?1').bind(id).run();
+          await env.DB.prepare('DELETE FROM users WHERE id = ?1').bind(id).run();
+          return jsonResponse({ ok: true });
+        }
+      } catch (err) {
+        return jsonResponse({ ok: false, error: err.message }, 500);
+      }
+    }
+
+    if (url.pathname === '/api/admin/config' && request.method === 'POST') {
+      if (!env.DB) return jsonResponse({ ok: false, error: 'Database D1 belum terhubung.' }, 503);
+      const actor = await getSessionUser(request, env.DB);
+      if (!actor || actor.role !== 'master_admin') {
+        return jsonResponse({ ok: false, error: 'Akses ditolak: khusus Master Admin.' }, 403);
+      }
+
+      try {
+        const body = await request.json();
+        const current = await getAppConfigFromDb(env.DB);
+        const nextConfig = {
+          portal: { ...current.portal, ...(body.portal || {}) },
+          menus: Array.isArray(body.menus) ? body.menus : current.menus,
+          rolePermissions: {
+            admin: { ...current.rolePermissions.admin, ...(body.rolePermissions?.admin || {}) },
+            staff: { ...current.rolePermissions.staff, ...(body.rolePermissions?.staff || {}) }
+          }
+        };
+
+        await env.DB.prepare(
+          `INSERT INTO app_settings (setting_key, setting_value, updated_at)
+           VALUES ('app_config', ?1, datetime('now'))
+           ON CONFLICT(setting_key) DO UPDATE SET
+             setting_value = excluded.setting_value,
+             updated_at = datetime('now')`
+        )
+          .bind(JSON.stringify(nextConfig))
+          .run();
+
+        return jsonResponse({ ok: true, config: nextConfig });
+      } catch (err) {
+        return jsonResponse({ ok: false, error: err.message }, 500);
+      }
     }
 
     // 1. GET /api/bom -> Ambil data BOM dari Cloudflare D1 Database
