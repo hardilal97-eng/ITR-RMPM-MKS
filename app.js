@@ -241,6 +241,15 @@ function setSyncStatus(mode, text) {
   const txt = document.getElementById('syncText');
   if (box) box.className = `sync-pill ${mode}`;
   if (txt) txt.textContent = text;
+  const bar = document.getElementById('topProgressBar');
+  if (bar) bar.classList.toggle('hidden', mode !== 'syncing');
+}
+
+function hideAppLoader() {
+  const loader = document.getElementById('appLoader');
+  if (!loader || loader.classList.contains('is-done')) return;
+  loader.classList.add('is-done');
+  setTimeout(() => loader.classList.add('hidden'), 320);
 }
 
 // =========================================================
@@ -754,13 +763,13 @@ function updateSavedButtonsUI() {
 
   const btnSpk = document.getElementById('btnSaveSpkD1');
   if (btnSpk) {
-    btnSpk.className = spkSaved ? 'btn btn-xs btn-saved' : 'btn btn-xs btn-brand';
+    btnSpk.className = spkSaved ? 'btn btn-xs btn-saved' : 'btn btn-xs btn-dark';
     btnSpk.textContent = spkSaved ? 'SPK Tersimpan (Update)' : 'Simpan SPK';
   }
 
   const btnItr = document.getElementById('btnSaveItrHistory');
   if (btnItr) {
-    btnItr.className = itrSaved ? 'btn btn-saved-pill' : 'btn btn-gold-pill';
+    btnItr.className = itrSaved ? 'btn btn-saved-pill' : 'btn btn-dark-pill';
     btnItr.textContent = itrSaved ? 'ITR Tersimpan (Simpan Ulang)' : 'Simpan Permintaan ITR';
   }
 }
@@ -2300,6 +2309,7 @@ function initEvents() {
 
   // Auto-loading saat tanggal diubah (tanpa perlu klik tombol tarik)
   document.getElementById('btnRefreshAll')?.addEventListener('click', loadAllData);
+  document.getElementById('btnRefreshTop')?.addEventListener('click', loadAllData);
   document.getElementById('inputSpkDate')?.addEventListener('change', (e) => fetchSpkForDate(e.target.value));
   document.getElementById('inputPrdDate')?.addEventListener('change', (e) => fetchPrdStockForDate(e.target.value));
   document.getElementById('inputWrhDate')?.addEventListener('change', (e) => fetchWrhStockForDate(e.target.value));
@@ -2666,12 +2676,17 @@ async function bootApp() {
       if (window.location.protocol.startsWith('http') && !token.startsWith('local_')) {
         const resp = await fetch('/api/auth/me', { headers: { Authorization: `Bearer ${token}` } });
         const d = await resp.json();
-        if (d.ok && d.user) return enterDashboard(d.user);
+        if (d.ok && d.user) {
+          hideAppLoader();
+          return enterDashboard(d.user);
+        }
       }
+      hideAppLoader();
       return enterDashboard(cached);
     } catch (e) {}
   }
   document.getElementById('authPortal').classList.remove('hidden');
+  hideAppLoader();
 }
 
 document.addEventListener('DOMContentLoaded', bootApp);
