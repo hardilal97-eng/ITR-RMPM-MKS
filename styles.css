@@ -1202,7 +1202,184 @@ select:focus-visible {
 }
 
 .modal-card.modal-lg { max-width: 880px; }
-.modal-card.modal-xl { max-width: 960px; }
+.modal-card.modal-xl { max-width: 1120px; }
+
+/* SPK Monthly Matrix Table (History SPK) */
+.spk-matrix-toolbar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  flex-wrap: wrap;
+  margin-bottom: 10px;
+}
+
+.spk-matrix-toolbar-left {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.spk-matrix-toolbar-left .form-control {
+  width: auto;
+  min-width: 155px;
+}
+
+.spk-matrix-label {
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--text-secondary);
+}
+
+.spk-matrix-wrap {
+  max-height: 44vh;
+  margin-bottom: 14px;
+  border: 1px solid var(--border-strong);
+  border-radius: 12px;
+}
+
+.spk-matrix-table {
+  width: 100%;
+  border-collapse: separate;
+  border-spacing: 0;
+  font-size: 11.5px;
+}
+
+.spk-matrix-table th,
+.spk-matrix-table td {
+  padding: 6px 7px;
+  border-right: 1px solid #e4ece8;
+  border-bottom: 1px solid #e4ece8;
+  white-space: nowrap;
+}
+
+.spk-matrix-table thead tr:first-child th {
+  background: linear-gradient(135deg, var(--soft-green-light) 0%, var(--soft-green) 100%);
+  color: #ffffff;
+  font-weight: 700;
+  font-size: 11px;
+  letter-spacing: 0.04em;
+  text-align: center;
+}
+
+.spk-matrix-table thead tr:nth-child(2) th {
+  background: var(--brand-soft);
+  color: var(--soft-green-deep);
+  font-family: 'IBM Plex Mono', monospace;
+  font-size: 11px;
+  font-weight: 700;
+  text-align: center;
+  min-width: 44px;
+}
+
+.spk-matrix-table th.spk-col-variant,
+.spk-matrix-table td.spk-col-variant {
+  position: sticky;
+  left: 0;
+  z-index: 4;
+  text-align: left;
+  min-width: 195px;
+  font-weight: 700;
+  border-right: 2px solid var(--border-strong);
+}
+
+.spk-matrix-table thead th.spk-col-variant {
+  z-index: 6;
+  background: var(--soft-green-deep);
+  color: #ffffff;
+}
+
+.spk-matrix-table tbody td.spk-col-variant {
+  background: #ffffff;
+  color: var(--text-main);
+}
+
+.spk-matrix-table tbody tr:nth-child(even) td {
+  background: #f7fbf9;
+}
+
+.spk-matrix-table tbody tr:nth-child(even) td.spk-col-variant {
+  background: #f7fbf9;
+}
+
+.spk-matrix-table tbody td.spk-cell-num {
+  text-align: right;
+  font-family: 'IBM Plex Mono', monospace;
+  color: var(--text-main);
+}
+
+.spk-matrix-table tbody td.spk-cell-empty {
+  text-align: center;
+  color: #cbd5d1;
+}
+
+.spk-matrix-table tbody td.spk-cell-has {
+  font-weight: 600;
+  color: var(--soft-green-deep);
+}
+
+.spk-matrix-table th.spk-col-total,
+.spk-matrix-table td.spk-col-total {
+  position: sticky;
+  right: 0;
+  z-index: 4;
+  text-align: right;
+  font-family: 'IBM Plex Mono', monospace;
+  font-weight: 700;
+  background: var(--cta-soft) !important;
+  color: var(--cta);
+  border-left: 2px solid var(--cta-border);
+  min-width: 72px;
+}
+
+.spk-matrix-table thead th.spk-col-total {
+  z-index: 6;
+  background: linear-gradient(135deg, var(--warm-top) 0%, var(--warm-bot) 100%) !important;
+  color: #ffffff;
+  text-align: center;
+}
+
+.spk-matrix-table tfoot td {
+  background: var(--bg-subtle);
+  font-family: 'IBM Plex Mono', monospace;
+  font-weight: 700;
+  text-align: right;
+  color: var(--soft-green-deep);
+  border-top: 2px solid var(--border-strong);
+}
+
+.spk-matrix-table tfoot td.spk-col-variant {
+  background: var(--bg-subtle);
+  font-family: 'Inter', sans-serif;
+  color: var(--soft-green-deep);
+}
+
+.spk-day-btn {
+  background: none;
+  border: none;
+  font: inherit;
+  color: inherit;
+  width: 100%;
+  padding: 2px 4px;
+  border-radius: 6px;
+}
+
+.spk-day-btn.has-data {
+  background: var(--soft-green);
+  color: #ffffff;
+}
+
+.spk-day-btn.has-data:hover {
+  background: var(--soft-green-deep);
+}
+
+.spk-history-list-head {
+  font-size: 12px;
+  font-weight: 700;
+  color: var(--text-secondary);
+  margin-bottom: 6px;
+}
 
 .modal-header {
   padding: 16px 22px;

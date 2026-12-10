@@ -587,9 +587,27 @@
           </div>
         </div>
 
-        <!-- Tab History SPK Harian -->
+        <!-- Tab History SPK Harian (Matriks Bulanan + Daftar Tersimpan) -->
         <div id="historyPaneSpk" class="history-pane hidden">
-          <div class="table-responsive modal-table-scroll">
+          <div class="spk-matrix-toolbar">
+            <div class="spk-matrix-toolbar-left">
+              <label for="historySpkMonth" class="spk-matrix-label">Periode Bulan</label>
+              <input type="month" id="historySpkMonth" class="form-control form-control-sm" value="2026-12" />
+              <span id="spkMatrixSummaryBadge" class="badge badge-brand">0 Box</span>
+            </div>
+            <button type="button" id="btnExportSpkMatrixCsv" class="btn btn-sm btn-outline">Export Rekap (.csv)</button>
+          </div>
+
+          <div class="table-responsive spk-matrix-wrap">
+            <table class="spk-matrix-table" id="spkMatrixTable">
+              <thead id="spkMatrixHead"></thead>
+              <tbody id="spkMatrixBody"></tbody>
+              <tfoot id="spkMatrixFoot"></tfoot>
+            </table>
+          </div>
+
+          <div class="spk-history-list-head">Daftar Tanggal SPK Tersimpan</div>
+          <div class="table-responsive" style="max-height: 24vh;">
             <table class="modal-table">
               <thead>
                 <tr>

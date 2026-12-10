@@ -1802,6 +1802,154 @@ async function renderHistoryItrTable() {
   });
 }
 
+let cachedSpkHistorySchedules = {};
+
+function renderSpkMonthlyMatrix(schedules, yearMonth) {
+  const thead = document.getElementById('spkMatrixHead');
+  const tbody = document.getElementById('spkMatrixBody');
+  const tfoot = document.getElementById('spkMatrixFoot');
+  const badge = document.getElementById('spkMatrixSummaryBadge');
+  if (!thead || !tbody || !tfoot) return;
+
+  const [yStr, mStr] = (yearMonth || state.spkDate.slice(0, 7)).split('-');
+  const year = parseInt(yStr, 10) || 2026;
+  const month = parseInt(mStr, 10) || 12;
+  const daysInMonth = new Date(year, month, 0).getDate();
+  const days = Array.from({ length: daysInMonth }, (_, i) => i + 1);
+  const ymPrefix = `${year}-${String(month).padStart(2, '0')}`;
+
+  // Kumpulkan seluruh varian (urutan baku DEFAULT_VARIANTS + varian tambahan jika ada)
+  const variantSet = new Set(DEFAULT_VARIANTS);
+  Object.entries(schedules).forEach(([iso, map]) => {
+    if (!iso.startsWith(ymPrefix)) return;
+    Object.keys(map || {}).forEach((v) => {
+      if (v) variantSet.add(v);
+    });
+  });
+  const variants = [...variantSet];
+
+  // Header baris 1 (Varian Kue | TANGGAL | TOTAL) + baris 2 (01..31)
+  const dayHeaders = days
+    .map((d) => {
+      const dd = String(d).padStart(2, '0');
+      const iso = `${ymPrefix}-${dd}`;
+      const hasData = Boolean(schedules[iso] && Object.values(schedules[iso]).some((v) => Number(v) > 0));
+      return `<th><button type="button" class="spk-day-btn ${hasData ? 'has-data' : ''}" data-iso="${iso}" title="${hasData ? `Klik untuk muat SPK ${formatIsoReadable(iso)}` : formatIsoReadable(iso)}">${dd}</button></th>`;
+    })
+    .join('');
+
+  thead.innerHTML = `
+    <tr>
+      <th rowspan="2" class="spk-col-variant">Varian Kue</th>
+      <th colspan="${daysInMonth}">TANGGAL (${MONTHS_ID[month - 1].toUpperCase()} ${year})</th>
+      <th rowspan="2" class="spk-col-total">TOTAL</th>
+    </tr>
+    <tr>${dayHeaders}</tr>
+  `;
+
+  const colTotals = new Array(daysInMonth).fill(0);
+  let grandTotal = 0;
+
+  tbody.innerHTML = variants
+    .map((v) => {
+      let rowTotal = 0;
+      const cells = days
+        .map((d, idx) => {
+          const iso = `${ymPrefix}-${String(d).padStart(2, '0')}`;
+          const map = schedules[iso];
+          const hasDay = Boolean(map);
+          const qty = hasDay ? Number(map[v]) || 0 : null;
+          if (qty !== null) {
+            rowTotal += qty;
+            colTotals[idx] += qty;
+          }
+          if (!hasDay) return `<td class="spk-cell-empty"></td>`;
+          return `<td class="spk-cell-num ${qty > 0 ? 'spk-cell-has' : ''}">${formatNum(qty, 0)}</td>`;
+        })
+        .join('');
+      grandTotal += rowTotal;
+      return `
+        <tr>
+          <td class="spk-col-variant">${v}</td>
+          ${cells}
+          <td class="spk-col-total">${formatNum(rowTotal, 0)}</td>
+        </tr>
+      `;
+    })
+    .join('');
+
+  tfoot.innerHTML = `
+    <tr>
+      <td class="spk-col-variant">TOTAL BOX</td>
+      ${colTotals.map((t) => `<td>${formatNum(t, 0)}</td>`).join('')}
+      <td class="spk-col-total">${formatNum(grandTotal, 0)}</td>
+    </tr>
+  `;
+
+  if (badge) badge.textContent = `Total ${MONTHS_SHORT_ID[month - 1]} ${year}: ${formatNum(grandTotal, 0)} Box`;
+
+  thead.querySelectorAll('.spk-day-btn.has-data').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      const iso = btn.getAttribute('data-iso');
+      if (!iso || !schedules[iso]) return;
+      state.spkDate = iso;
+      document.getElementById('inputSpkDate').value = iso;
+      state.spkQuantities = { ...schedules[iso] };
+      document.getElementById('spkSourceStatus').textContent = `SPK ${formatIsoReadable(iso)} (Dari History)`;
+      updateSavedButtonsUI();
+      renderSpkGrid();
+      recalculateAndRender();
+      document.getElementById('historyModal').classList.add('hidden');
+    });
+  });
+}
+
+function exportSpkMatrixCsv() {
+  const monthVal = document.getElementById('historySpkMonth')?.value || state.spkDate.slice(0, 7);
+  const [yStr, mStr] = monthVal.split('-');
+  const year = parseInt(yStr, 10) || 2026;
+  const month = parseInt(mStr, 10) || 12;
+  const daysInMonth = new Date(year, month, 0).getDate();
+  const days = Array.from({ length: daysInMonth }, (_, i) => i + 1);
+  const ymPrefix = `${year}-${String(month).padStart(2, '0')}`;
+
+  const header = ['Varian Kue', ...days.map((d) => String(d).padStart(2, '0')), 'TOTAL'];
+  const colTotals = new Array(daysInMonth).fill(0);
+  let grandTotal = 0;
+
+  const rows = DEFAULT_VARIANTS.map((v) => {
+    let rowSum = 0;
+    const vals = days.map((d, idx) => {
+      const iso = `${ymPrefix}-${String(d).padStart(2, '0')}`;
+      const map = cachedSpkHistorySchedules[iso];
+      if (!map) return '';
+      const q = Number(map[v]) || 0;
+      rowSum += q;
+      colTotals[idx] += q;
+      return q;
+    });
+    grandTotal += rowSum;
+    return [`"${v}"`, ...vals, rowSum].join(',');
+  });
+
+  const lines = [
+    `"REKAP HISTORY SPK BULANAN - ${MONTHS_ID[month - 1].toUpperCase()} ${year}"`,
+    header.join(','),
+    ...rows,
+    ['"TOTAL BOX"', ...colTotals, grandTotal].join(',')
+  ];
+
+  const blob = new Blob(['\uFEFF' + lines.join('\r\n')], { type: 'text/csv;charset=utf-8;' });
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement('a');
+  a.href = url;
+  a.download = `Rekap_SPK_${ymPrefix}.csv`;
+  document.body.appendChild(a);
+  a.click();
+  document.body.removeChild(a);
+  URL.revokeObjectURL(url);
+}
+
 async function renderHistorySpkTable() {
   const tbody = document.getElementById('historySpkTableBody');
   let schedules = {};
@@ -1821,9 +1969,15 @@ async function renderHistorySpkTable() {
     } catch (e) {}
   }
 
+  cachedSpkHistorySchedules = schedules;
+  const monthInput = document.getElementById('historySpkMonth');
+  const selectedMonth = monthInput?.value || state.spkDate.slice(0, 7);
+  if (monthInput && !monthInput.value) monthInput.value = selectedMonth;
+  renderSpkMonthlyMatrix(schedules, selectedMonth);
+
   const dates = Object.keys(schedules).sort().reverse();
   if (dates.length === 0) {
-    tbody.innerHTML = `<tr><td colspan="4" class="empty-state">Belum ada riwayat SPK tersimpan. Klik "Simpan SPK" di Step 1.</td></tr>`;
+    tbody.innerHTML = `<tr><td colspan="4" class="empty-state">Belum ada riwayat SPK tersimpan. Klik "Simpan SPK" terlebih dahulu.</td></tr>`;
     return;
   }
 
@@ -1856,6 +2010,7 @@ async function renderHistorySpkTable() {
       document.getElementById('inputSpkDate').value = iso;
       state.spkQuantities = { ...schedules[iso] };
       document.getElementById('spkSourceStatus').textContent = `SPK ${formatIsoReadable(iso)} (Dari History)`;
+      updateSavedButtonsUI();
       renderSpkGrid();
       recalculateAndRender();
       document.getElementById('historyModal').classList.add('hidden');
@@ -1872,6 +2027,7 @@ async function renderHistorySpkTable() {
       delete local[iso];
       localStorage.setItem(LOCAL_SPK_D1_KEY, JSON.stringify(local));
       showHistoryFeedback(`History SPK ${formatIsoReadable(iso)} dihapus.`);
+      await loadSavedStatusCache();
       renderHistorySpkTable();
     });
   });
@@ -2583,6 +2739,10 @@ function initEvents() {
   document.getElementById('btnCloseItrDetail')?.addEventListener('click', () => {
     document.getElementById('historyItrDetailBox').classList.add('hidden');
   });
+  document.getElementById('historySpkMonth')?.addEventListener('change', (e) => {
+    renderSpkMonthlyMatrix(cachedSpkHistorySchedules, e.target.value);
+  });
+  document.getElementById('btnExportSpkMatrixCsv')?.addEventListener('click', exportSpkMatrixCsv);
   document.querySelectorAll('.history-tab').forEach((b) => {
     b.addEventListener('click', () => {
       const tab = b.getAttribute('data-history-tab');
