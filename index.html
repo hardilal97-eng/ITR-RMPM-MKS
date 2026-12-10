@@ -28,8 +28,7 @@
           <span class="auth-kicker">Produksi Makassar</span>
           <h1 class="auth-heading">Sistem Kebutuhan RMPM &amp; Final ITR</h1>
           <p class="auth-desc">
-            Tarik SPK otomatis dari Google Sheets, pilih versi BOM (BOM 1, BOM 2, dst.), sesuaikan dengan Stock PRD dan
-            Stock WHS untuk mendapatkan angka Final ITR.
+            Portal perhitungan kebutuhan RMPM dan Final ITR Produksi Makassar.
           </p>
         </div>
         <div class="auth-brand-footer">
@@ -152,85 +151,72 @@
     </header>
 
     <main id="main-content" class="container main-flow">
-      <!-- STEP 1: INPUT & TARIK SPK PRODUKSI -->
+      <!-- STEP 1: SPK PRODUKSI -->
       <section class="step-card card" aria-labelledby="step1Title">
         <div class="step-head">
           <div class="step-head-left">
             <span class="step-num">1</span>
-            <div>
-              <h2 id="step1Title" class="step-title">Input &amp; Tarik SPK Produksi</h2>
-              <p class="step-sub">Konek otomatis dari Spreadsheet SPK tab <strong>H-1 (Tanggal Order)</strong> range <code>AY17:BB29</code>. Contoh: SPK tgl 10 menarik sheet tgl 9.</p>
-            </div>
+            <h2 id="step1Title" class="step-title">SPK Produksi</h2>
           </div>
           <div class="step-controls">
             <div class="inline-field">
-              <label for="inputSpkDate">Tanggal SPK (H)</label>
+              <label for="inputSpkDate">Tanggal SPK</label>
               <input type="date" id="inputSpkDate" class="form-control form-control-sm" value="2026-12-10" />
             </div>
             <button type="button" id="btnFetchSpk" class="btn btn-sm btn-brand">Tarik SPK</button>
-            <button type="button" id="btnSaveSpkD1" class="btn btn-sm btn-outline">Simpan SPK (D1)</button>
+            <button type="button" id="btnSaveSpkD1" class="btn btn-sm btn-outline">Simpan SPK</button>
           </div>
         </div>
 
         <div class="step-status-bar">
-          <span id="spkSourceStatus" class="status-chip">Menunggu penarikan SPK...</span>
+          <span id="spkSourceStatus" class="status-chip">Memuat SPK...</span>
           <span class="total-box-chip">Total SPK: <strong id="totalSpkBoxes">0 Box</strong></span>
         </div>
 
         <div id="spkVariantsGrid" class="spk-grid"></div>
       </section>
 
-      <!-- STEP 2: PILIH VERSI BOM + STOCK PRD & STOCK WHS -->
+      <!-- STEP 2: BOM & STOCK -->
       <section class="step-card card" aria-labelledby="step2Title">
         <div class="step-head">
           <div class="step-head-left">
             <span class="step-num">2</span>
-            <div>
-              <h2 id="step2Title" class="step-title">Pilih BOM, Stock PRD &amp; Stock WHS</h2>
-              <p class="step-sub">Pilih versi BOM (tersimpan di DB) lalu tarik Stock PRD (<code>INPUT_SO</code>) dan Stock WHS (kolom <code>Fisik</code>) sesuai tanggal SO.</p>
-            </div>
+            <h2 id="step2Title" class="step-title">BOM &amp; Stock</h2>
           </div>
         </div>
 
         <div class="source-grid">
-          <!-- Versi BOM -->
           <div class="source-box source-box-bom">
             <div class="source-box-top">
-              <label for="selectBomVersion">Versi BOM (Database D1)</label>
-              <button type="button" id="btnManageBomInline" class="text-link-btn">+ Kelola / Buat BOM 2</button>
+              <label for="selectBomVersion">Versi BOM</label>
+              <button type="button" id="btnManageBomInline" class="text-link-btn">+ Kelola BOM</button>
             </div>
             <select id="selectBomVersion" class="form-control">
               <option value="1">BOM 1 (Utama)</option>
             </select>
-            <span id="bomStatusHint" class="source-hint">Memuat versi BOM dari database...</span>
+            <span id="bomStatusHint" class="source-hint"></span>
           </div>
 
-          <!-- Stock PRD -->
           <div class="source-box">
             <div class="source-box-top">
-              <label for="inputPrdDate">Tanggal Stock PRD (Sheet <code>INPUT_SO</code>)</label>
-              <a href="https://docs.google.com/spreadsheets/d/1V4km772RmQQ7OQBCauxm7trfB3CZzIoIEDDg9oZGbeY/edit?gid=1565986784#gid=1565986784"
-                target="_blank" rel="noopener noreferrer" class="text-link-btn">Buka Sheet</a>
+              <label for="inputPrdDate">Stock PRD</label>
             </div>
             <div class="source-input-row">
               <input type="date" id="inputPrdDate" class="form-control" value="2026-12-09" />
-              <button type="button" id="btnFetchPrd" class="btn btn-sm btn-outline">Tarik PRD</button>
+              <button type="button" id="btnFetchPrd" class="btn btn-sm btn-outline">Tarik</button>
             </div>
-            <span id="prdStatusHint" class="source-hint">Filter Timestamp + Status VALID -> Total Qty SO</span>
+            <span id="prdStatusHint" class="source-hint"></span>
           </div>
 
-          <!-- Stock WHS -->
           <div class="source-box">
             <div class="source-box-top">
-              <label for="inputWrhDate">Tanggal Stock WHS (Tab Tanggal, Kolom <code>Fisik</code>)</label>
-              <a href="https://docs.google.com/spreadsheets/d/1_PPgpMZp1qrC0-FtmKtqVbmb2T8hhidosUCs05-WhXc/edit?gid=1855010991#gid=1855010991"
-                target="_blank" rel="noopener noreferrer" class="text-link-btn">Buka Sheet</a>
+              <label for="inputWrhDate">Stock WHS</label>
             </div>
             <div class="source-input-row">
               <input type="date" id="inputWrhDate" class="form-control" value="2026-12-09" />
-              <button type="button" id="btnFetchWrh" class="btn btn-sm btn-outline">Tarik WHS</button>
+              <button type="button" id="btnFetchWrh" class="btn btn-sm btn-outline">Tarik</button>
             </div>
-            <span id="wrhStatusHint" class="source-hint">Nama tab format DD Bulan YYYY -> Kolom Fisik</span>
+            <span id="wrhStatusHint" class="source-hint"></span>
           </div>
         </div>
       </section>
@@ -240,10 +226,7 @@
         <div class="step-head">
           <div class="step-head-left">
             <span class="step-num">3</span>
-            <div>
-              <h2 id="step3Title" class="step-title">List RMPM &amp; Angka Final ITR</h2>
-              <p class="step-sub">Rumus saran ITR: <code>IF(Stock PRD - Kebutuhan &lt; 0, CEILING(-(Stock PRD - Kebutuhan), Bulky), 0)</code>. Kolom <strong>Final ITR</strong> bisa di-adjust langsung.</p>
-            </div>
+            <h2 id="step3Title" class="step-title">List RMPM &amp; Final ITR</h2>
           </div>
           <div class="step-controls">
             <button type="button" id="btnResetFinalAdjust" class="btn btn-sm btn-ghost">Reset Adjust</button>
@@ -325,7 +308,6 @@
     <footer class="site-footer">
       <div class="container footer-inner">
         <span>PT Agrinesia Raya | Unit Produksi Makassar</span>
-        <span>SPK, Stock PRD &amp; WHS: Google Sheets | Multi-BOM &amp; Auth: Cloudflare D1</span>
       </div>
     </footer>
   </div>

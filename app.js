@@ -266,7 +266,7 @@ async function fetchSpkForDate(isoDate) {
   const tabPadded = formatIsoToTabName(orderDate, true);
   const tabUnpadded = formatIsoToTabName(orderDate, false);
   if (statusEl) {
-    statusEl.textContent = `SPK ${formatIsoReadable(isoDate)} -> Menarik tab order H-1 "${tabPadded}" (AY17:BB29)...`;
+    statusEl.textContent = `Memuat SPK ${formatIsoReadable(isoDate)}...`;
   }
 
   const baseQty = {};
@@ -293,7 +293,7 @@ async function fetchSpkForDate(isoDate) {
         loadedFromSheet = true;
         state.spkQuantities = baseQty;
         if (statusEl) {
-          statusEl.textContent = `SPK ${formatIsoReadable(isoDate)} -> Terhubung Tab Order "${tabName}" (H-1, ${foundCount} varian)`;
+          statusEl.textContent = `SPK ${formatIsoReadable(isoDate)} (Order ${formatIsoReadable(orderDate)})`;
         }
         break;
       }
@@ -308,10 +308,10 @@ async function fetchSpkForDate(isoDate) {
       if (saved[isoDate]) {
         Object.assign(baseQty, saved[isoDate]);
         if (statusEl) {
-          statusEl.textContent = `Tab order H-1 "${tabPadded}" belum ada di Sheet SPK. Memakai SPK tersimpan.`;
+          statusEl.textContent = `SPK ${formatIsoReadable(isoDate)} (Tersimpan)`;
         }
       } else if (statusEl) {
-        statusEl.textContent = `Tab order H-1 "${tabPadded}" belum ada di Sheet SPK. Silakan input manual.`;
+        statusEl.textContent = `SPK ${formatIsoReadable(isoDate)} belum tersedia (Input manual)`;
       }
     } catch (e) {}
     state.spkQuantities = baseQty;
@@ -324,7 +324,7 @@ async function fetchSpkForDate(isoDate) {
 async function fetchPrdStockForDate(isoDate) {
   state.prdDate = isoDate;
   const hint = document.getElementById('prdStatusHint');
-  if (hint) hint.textContent = `Menarik INPUT_SO tanggal ${formatIsoReadable(isoDate)}...`;
+  if (hint) hint.textContent = `Memuat...`;
 
   try {
     const table = await fetchSheetGviz(PRD_SO_SHEET_ID, 'INPUT_SO', '', 12000);
@@ -361,8 +361,8 @@ async function fetchPrdStockForDate(isoDate) {
     if (hint) {
       hint.textContent =
         uniqueCount > 0
-          ? `Terhubung INPUT_SO (${formatIsoReadable(isoDate)}): ${uniqueCount} Kode SAP (${rowCount} baris VALID)`
-          : `Belum ada data INPUT_SO VALID pada ${formatIsoReadable(isoDate)} (stok PRD = 0)`;
+          ? `${uniqueCount} item terbaca`
+          : `Data belum tersedia`;
     }
   } catch (err) {
     if (hint) hint.textContent = `Gagal tarik Stock PRD: ${err.message}`;
@@ -376,7 +376,7 @@ async function fetchWrhStockForDate(isoDate) {
   const hint = document.getElementById('wrhStatusHint');
   const tabPadded = formatIsoToTabName(isoDate, true);
   const tabUnpadded = formatIsoToTabName(isoDate, false);
-  if (hint) hint.textContent = `Menarik Stock WHS tab "${tabPadded}"...`;
+  if (hint) hint.textContent = `Memuat...`;
 
   let loaded = false;
   for (const tabName of [tabPadded, tabUnpadded]) {
@@ -403,7 +403,7 @@ async function fetchWrhStockForDate(isoDate) {
       if (count > 0) {
         state.wrhStockMap = stockMap;
         loaded = true;
-        if (hint) hint.textContent = `Terhubung WHS tab "${tabName}": ${count} item (kolom Fisik)`;
+        if (hint) hint.textContent = `${count} item terbaca`;
         break;
       }
     } catch (e) {
@@ -413,7 +413,7 @@ async function fetchWrhStockForDate(isoDate) {
 
   if (!loaded) {
     state.wrhStockMap = {};
-    if (hint) hint.textContent = `Tab WHS "${tabPadded}" tidak ditemukan (stok WHS = 0)`;
+    if (hint) hint.textContent = `Data belum tersedia`;
   }
 
   recalculateAndRender();
@@ -520,7 +520,7 @@ async function loadBomForVersion(versionId) {
             satuan: String(r.satuan || 'KG').toUpperCase(),
             qtyPerBox: Number(r.qtyPerBox) || 0
           }));
-          if (hint) hint.textContent = `Aktif: ${verName} (${state.bomList.length} resep di Cloudflare D1)`;
+          if (hint) hint.textContent = `${state.bomList.length} resep aktif`;
           recalculateAndRender();
           return;
         }
@@ -549,7 +549,7 @@ async function loadBomForVersion(versionId) {
     saveLocalBomItemsMap(localMap);
   }
 
-  if (hint) hint.textContent = `Aktif: ${verName} (${state.bomList.length} resep)`;
+  if (hint) hint.textContent = `${state.bomList.length} resep aktif`;
   recalculateAndRender();
 }
 
