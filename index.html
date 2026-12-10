@@ -176,7 +176,7 @@
         <header class="workspace-header">
           <div class="header-left">
             <div class="header-logo-chip">
-              <img src="assets/logo-agrinesia.jpg" alt="Agrinesia" width="96" height="30" class="header-logo" />
+              <img src="assets/logo-agrinesia.jpg" alt="Agrinesia" width="132" height="40" class="header-logo" />
             </div>
             <div class="workspace-greeting">
               <span id="greetingTimeLabel" class="greeting-kicker">Selamat Pagi,</span>
@@ -467,7 +467,8 @@
         <div class="bom-import-bar">
           <div class="bom-import-row">
             <div class="bom-import-left">
-              <button type="button" id="btnDownloadBomTemplate" class="btn btn-sm btn-outline">Download Format (.xlsx)</button>
+              <button type="button" id="btnDownloadBomTemplate" class="btn btn-sm btn-outline">Format (.xlsx)</button>
+              <button type="button" id="btnExportBomExcel" class="btn btn-sm btn-outline">Export BOM (.xlsx)</button>
               <button type="button" id="btnImportBomExcel" class="btn btn-sm btn-cta">Import Excel / CSV</button>
               <input type="file" id="inputBomExcelFile" accept=".xlsx,.xls,.csv,.txt" class="hidden" />
             </div>
@@ -487,6 +488,7 @@
           <div class="bom-db-filters">
             <label for="bomModalVersionSelect" class="sr-only">Pilih versi BOM yang dikelola</label>
             <select id="bomModalVersionSelect" class="form-control form-control-sm"></select>
+            <button type="button" id="btnRenameBomVersion" class="btn btn-sm btn-outline" title="Ubah nama versi BOM aktif">Edit Nama</button>
             <label for="bomDbVariantFilter" class="sr-only">Filter varian kue</label>
             <select id="bomDbVariantFilter" class="form-control form-control-sm">
               <option value="ALL">Semua Varian Kue</option>
@@ -494,7 +496,7 @@
             <label for="bomDbSearch" class="sr-only">Cari bahan baku</label>
             <input type="search" id="bomDbSearch" class="form-control form-control-sm" placeholder="Cari bahan / kode..." />
           </div>
-          <button type="button" id="btnDeleteBomVersion" class="btn btn-sm btn-ghost">Hapus Versi Ini</button>
+          <button type="button" id="btnDeleteBomVersion" class="btn btn-sm btn-ghost">Hapus Versi</button>
         </div>
 
         <form id="bomDbAddForm" class="bom-db-form">

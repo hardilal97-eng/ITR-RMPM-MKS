@@ -1372,7 +1372,9 @@ function renderBomDbModalTable() {
         <td><strong>${b.varianKue}</strong></td>
         <td><span class="sap-code">${b.bahanBaku}</span></td>
         <td>${b.satuan}</td>
-        <td class="text-right">${formatNum(b.qtyPerBox, 6)}</td>
+        <td class="text-right">
+          <input type="number" step="any" min="0.000001" class="bom-qty-inline js-edit-bom-qty" data-id="${b.id}" value="${b.qtyPerBox}" aria-label="Qty per Box ${b.bahanBaku}" />
+        </td>
         <td class="text-right">
           <button type="button" class="btn btn-sm btn-ghost js-del-bom" data-id="${b.id}">Hapus</button>
         </td>
@@ -1380,6 +1382,46 @@ function renderBomDbModalTable() {
     `
     )
     .join('');
+
+  tbody.querySelectorAll('.js-edit-bom-qty').forEach((inp) => {
+    inp.addEventListener('change', async () => {
+      const id = Number(inp.getAttribute('data-id'));
+      const newQty = parseFloat(inp.value);
+      const item = state.bomList.find((x) => Number(x.id) === id);
+      if (!item || isNaN(newQty) || newQty <= 0) {
+        if (item) inp.value = item.qtyPerBox;
+        return;
+      }
+      try {
+        if (state.d1Bound && window.location.protocol.startsWith('http')) {
+          const resp = await fetch('/api/bom', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({
+              id,
+              versionId: state.activeBomVersionId,
+              varianKue: item.varianKue,
+              bahanBaku: item.bahanBaku,
+              satuan: item.satuan,
+              qtyPerBox: newQty
+            })
+          });
+          const data = await resp.json();
+          if (!data.ok) throw new Error(data.error || 'Gagal update Qty BOM');
+          await loadBomForVersion(state.activeBomVersionId);
+        } else {
+          item.qtyPerBox = newQty;
+          const localMap = getLocalBomItemsMap();
+          localMap[state.activeBomVersionId] = state.bomList;
+          saveLocalBomItemsMap(localMap);
+          recalculateAndRender();
+        }
+        showBomFeedback(`Qty ${item.bahanBaku} (${item.varianKue}) diperbarui ke ${formatNum(newQty, 6)}.`);
+      } catch (err) {
+        showBomFeedback(err.message, true);
+      }
+    });
+  });
 
   tbody.querySelectorAll('.js-del-bom').forEach((btn) => {
     btn.addEventListener('click', async () => {
@@ -1389,6 +1431,7 @@ function renderBomDbModalTable() {
           const resp = await fetch(`/api/bom?id=${encodeURIComponent(id)}`, { method: 'DELETE' });
           const data = await resp.json();
           if (!data.ok) throw new Error(data.error || 'Gagal hapus');
+          await loadBomVersions();
           await loadBomForVersion(state.activeBomVersionId);
         } else {
           state.bomList = state.bomList.filter((b) => Number(b.id) !== id);
@@ -1452,6 +1495,35 @@ function downloadBomTemplateExcel() {
   const a = document.createElement('a');
   a.href = url;
   a.download = 'Format_Import_BOM_Agrinesia.csv';
+  document.body.appendChild(a);
+  a.click();
+  document.body.removeChild(a);
+  URL.revokeObjectURL(url);
+}
+
+function exportActiveBomExcel() {
+  const activeVer = state.bomVersions.find((v) => Number(v.id) === state.activeBomVersionId);
+  const safeName = (activeVer?.name || `BOM_${state.activeBomVersionId}`).replace(/[^a-zA-Z0-9_-]+/g, '_');
+  const rows = [
+    ['Varian Kue', 'Bahan Baku / Kode SAP', 'Satuan', 'Qty per Box'],
+    ...state.bomList.map((b) => [b.varianKue, b.bahanBaku, b.satuan, b.qtyPerBox])
+  ];
+
+  if (typeof window.XLSX !== 'undefined') {
+    const ws = window.XLSX.utils.aoa_to_sheet(rows);
+    ws['!cols'] = [{ wch: 26 }, { wch: 30 }, { wch: 10 }, { wch: 14 }];
+    const wb = window.XLSX.utils.book_new();
+    window.XLSX.utils.book_append_sheet(wb, ws, 'BOM');
+    window.XLSX.writeFile(wb, `${safeName}.xlsx`);
+    return;
+  }
+
+  const lines = rows.map((r) => r.map((v) => `"${String(v).replace(/"/g, '""')}"`).join(','));
+  const blob = new Blob(['\uFEFF' + lines.join('\r\n')], { type: 'text/csv;charset=utf-8;' });
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement('a');
+  a.href = url;
+  a.download = `${safeName}.csv`;
   document.body.appendChild(a);
   a.click();
   document.body.removeChild(a);
@@ -1631,6 +1703,7 @@ async function importBomItemsToActiveVersion(items, sourceLabel) {
     });
     const data = await resp.json();
     if (!data.ok) throw new Error(data.error || 'Gagal import BOM ke database.');
+    await loadBomVersions();
     await loadBomForVersion(state.activeBomVersionId);
   } else {
     const localMap = getLocalBomItemsMap();
@@ -2825,6 +2898,8 @@ function initEvents() {
   document.getElementById('btnDeleteBomVersion')?.addEventListener('click', async () => {
     if (state.bomVersions.length <= 1) return showBomFeedback('Minimal harus ada 1 versi BOM aktif.', true);
     const id = state.activeBomVersionId;
+    const activeVer = state.bomVersions.find((v) => Number(v.id) === id);
+    if (!confirm(`Yakin ingin menghapus versi "${activeVer?.name || 'BOM'}" beserta seluruh resep di dalamnya?`)) return;
     try {
       if (state.d1Bound && window.location.protocol.startsWith('http')) {
         const resp = await fetch(`/api/bom/versions?id=${id}`, { method: 'DELETE' });
@@ -2840,6 +2915,37 @@ function initEvents() {
       await loadBomForVersion(state.bomVersions[0].id);
       openBomDbModal();
       showBomFeedback('Versi BOM berhasil dihapus.');
+    } catch (err) {
+      showBomFeedback(err.message, true);
+    }
+  });
+
+  document.getElementById('btnRenameBomVersion')?.addEventListener('click', async () => {
+    const id = state.activeBomVersionId;
+    const activeVer = state.bomVersions.find((v) => Number(v.id) === id);
+    const currentName = activeVer?.name || `BOM ${id}`;
+    const nextName = prompt('Masukkan nama baru untuk versi BOM ini:', currentName);
+    if (!nextName || !nextName.trim() || nextName.trim() === currentName) return;
+    const cleanName = nextName.trim();
+
+    try {
+      if (state.d1Bound && window.location.protocol.startsWith('http')) {
+        const resp = await fetch('/api/bom/versions', {
+          method: 'PUT',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ id, name: cleanName })
+        });
+        const data = await resp.json();
+        if (!data.ok) throw new Error(data.error || 'Gagal mengubah nama versi BOM');
+        await loadBomVersions();
+      } else {
+        const list = getLocalBomVersions().map((v) => (Number(v.id) === id ? { ...v, name: cleanName } : v));
+        saveLocalBomVersions(list);
+        state.bomVersions = list;
+        renderBomVersionDropdowns();
+      }
+      openBomDbModal();
+      showBomFeedback(`Nama versi BOM diubah menjadi "${cleanName}".`);
     } catch (err) {
       showBomFeedback(err.message, true);
     }
@@ -2861,6 +2967,7 @@ function initEvents() {
         const resp = await fetch('/api/bom', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ versionId: state.activeBomVersionId, varianKue, bahanBaku, satuan, qtyPerBox }) });
         const data = await resp.json();
         if (!data.ok) throw new Error(data.error);
+        await loadBomVersions();
         await loadBomForVersion(state.activeBomVersionId);
       } else {
         const localMap = getLocalBomItemsMap();
@@ -2873,15 +2980,16 @@ function initEvents() {
       }
       document.getElementById('newBomMaterial').value = '';
       document.getElementById('newBomQty').value = '';
-      renderBomDbModalTable();
+      openBomDbModal();
       showBomFeedback('Resep berhasil ditambahkan.');
     } catch (err) {
       showBomFeedback(err.message, true);
     }
   });
 
-  // Pure Web BOM: Download Format (.xlsx), Import Excel/CSV, dan Import Google Spreadsheet
+  // Pure Web BOM: Download Format (.xlsx), Export BOM (.xlsx), Import Excel/CSV, dan Import Google Spreadsheet
   document.getElementById('btnDownloadBomTemplate')?.addEventListener('click', downloadBomTemplateExcel);
+  document.getElementById('btnExportBomExcel')?.addEventListener('click', exportActiveBomExcel);
   document.getElementById('btnImportBomExcel')?.addEventListener('click', () => {
     document.getElementById('inputBomExcelFile')?.click();
   });

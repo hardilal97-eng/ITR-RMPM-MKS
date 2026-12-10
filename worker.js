@@ -868,6 +868,23 @@ export default {
           return jsonResponse({ ok: true, id: newVersionId, name });
         }
 
+        if (request.method === 'PUT') {
+          const body = await request.json();
+          const id = Number(body.id);
+          const name = String(body.name || '').trim();
+          if (!id || !name) {
+            return jsonResponse({ ok: false, error: 'ID dan nama versi BOM baru wajib diisi.' }, 400);
+          }
+          const dup = await env.DB.prepare('SELECT id FROM bom_versions WHERE LOWER(name) = LOWER(?1) AND id != ?2')
+            .bind(name, id)
+            .first();
+          if (dup) {
+            return jsonResponse({ ok: false, error: `Nama versi "${name}" sudah dipakai versi lain.` }, 409);
+          }
+          await env.DB.prepare('UPDATE bom_versions SET name = ?1 WHERE id = ?2').bind(name, id).run();
+          return jsonResponse({ ok: true, id, name });
+        }
+
         if (request.method === 'DELETE') {
           const id = Number(url.searchParams.get('id'));
           if (!id) return jsonResponse({ ok: false, error: 'ID versi BOM tidak valid.' }, 400);
