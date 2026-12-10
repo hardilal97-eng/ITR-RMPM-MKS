@@ -280,11 +280,12 @@ select:disabled {
   padding: 2px 4px;
 }
 
-/* Agrinesia Deep Forest Emerald Hero Band (Reference Executive Style) */
+/* Agrinesia Deep Forest Emerald Hero Band */
 .hero-band {
   background: linear-gradient(135deg, #063b27 0%, var(--emerald-deep) 55%, var(--emerald-mid) 100%);
   color: #ffffff;
-  padding-bottom: 66px;
+  padding-bottom: 20px;
+  border-bottom: 3px solid var(--gold);
 }
 
 .topbar {
@@ -504,7 +505,7 @@ select:disabled {
 }
 
 .overlap-card {
-  margin-top: -50px;
+  margin-top: 0;
   position: relative;
   z-index: 20;
 }
