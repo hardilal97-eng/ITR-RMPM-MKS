@@ -4,54 +4,45 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>Dashboard Kebutuhan RMPM & ITR — Produksi Makassar</title>
+  <title>Kebutuhan RMPM &amp; Perhitungan ITR | Produksi Makassar</title>
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link
-    href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500;600&display=swap"
+    href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500;600&family=Plus+Jakarta+Sans:wght@400;500;600;700&display=swap"
     rel="stylesheet">
   <link rel="stylesheet" href="styles.css" />
 </head>
 
 <body>
-  <!-- Top Navigation / Header -->
+  <a href="#main-content" class="skip-link">Langsung ke konten utama</a>
+
   <header class="topbar">
     <div class="container topbar-inner">
       <div class="brand">
-        <div class="brand-icon">
-          <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"
-            stroke-linecap="round" stroke-linejoin="round">
-            <path
-              d="M21 16V8a2 2 0 0 0-1-1.73l-7-4a2 2 0 0 0-2 0l-7 4A2 2 0 0 0 3 8v8a2 2 0 0 0 1 1.73l7 4a2 2 0 0 0 2 0l7-4A2 2 0 0 0 21 16z">
-            </path>
-            <polyline points="3.27 6.96 12 12.01 20.73 6.96"></polyline>
-            <line x1="12" y1="22.08" x2="12" y2="12"></line>
-          </svg>
-        </div>
-        <div>
-          <div class="brand-badge">PRODUKSI MAKASSAR</div>
-          <h1 class="brand-title">Kebutuhan RMPM &amp; Perhitungan ITR</h1>
+        <span class="brand-mark" aria-hidden="true">MKS</span>
+        <div class="brand-copy">
+          <h1 class="brand-title">Kebutuhan RMPM &amp; ITR: Produksi Makassar</h1>
         </div>
       </div>
 
-      <div class="topbar-actions">
-        <div id="syncStatus" class="sync-status syncing">
-          <span class="status-dot"></span>
+      <nav class="topbar-actions" aria-label="Aksi utama">
+        <div id="syncStatus" class="sync-status syncing" role="status" aria-live="polite">
+          <span class="status-dot" aria-hidden="true"></span>
           <span id="syncText">Menghubungkan ke Google Sheets...</span>
         </div>
-        <button id="btnOpenBomDb" class="btn btn-secondary" title="Kelola Database BOM di Cloudflare D1">
+        <button type="button" id="btnOpenBomDb" class="btn btn-secondary" title="Kelola Database BOM di Cloudflare D1">
           <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"
-            stroke-linecap="round" stroke-linejoin="round">
+            stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
             <ellipse cx="12" cy="5" rx="9" ry="3"></ellipse>
             <path d="M21 12c0 1.66-4 3-9 3s-9-1.34-9-3"></path>
             <path d="M3 5v14c0 1.66 4 3 9 3s9-1.34 9-3V5"></path>
           </svg>
           <span id="bomDbBtnLabel">Database BOM (D1)</span>
         </button>
-        <button id="btnRefresh" class="btn btn-secondary"
-          title="Muat ulang data terbaru dari Google Sheets & Cloudflare D1">
+        <button type="button" id="btnRefresh" class="btn btn-secondary"
+          title="Muat ulang data terbaru dari Google Sheets dan Cloudflare D1">
           <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"
-            stroke-linecap="round" stroke-linejoin="round">
+            stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
             <polyline points="23 4 23 10 17 10"></polyline>
             <polyline points="1 20 1 14 7 14"></polyline>
             <path d="M3.51 9a9 9 0 0 1 14.85-3.36L23 10M1 14l4.64 4.36A9 9 0 0 0 20.49 15"></path>
@@ -59,27 +50,26 @@
           <span>Sinkronkan</span>
         </button>
         <a href="https://docs.google.com/spreadsheets/d/1zNqfqYFt4DTstU2AnHJFrkgtBH7Ee1mOqw79pHvUxfQ/edit?gid=959296916#gid=959296916"
-          target="_blank" rel="noopener" class="btn btn-outline">
+          target="_blank" rel="noopener noreferrer" class="btn btn-outline">
           <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"
-            stroke-linecap="round" stroke-linejoin="round">
+            stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
             <path d="M18 13v6a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h6"></path>
             <polyline points="15 3 21 3 21 9"></polyline>
             <line x1="10" y1="14" x2="21" y2="3"></line>
           </svg>
           <span>Buka Spreadsheet</span>
         </a>
-      </div>
+      </nav>
     </div>
   </header>
 
-  <main class="container main-content">
-    <!-- Parameter & Date Control Bar -->
-    <section class="control-panel card">
+  <main id="main-content" class="container main-content">
+    <section class="control-panel card" aria-labelledby="paramHeading">
       <div class="control-panel-header">
         <div>
-          <h2 class="section-title">Parameter Perhitungan Otomatis</h2>
-          <p class="section-subtitle">Pilih Tanggal SPK &amp; Tanggal Stock Opname (SO) — perhitungan Total Kebutuhan,
-            Selisih, dan Perlu ITR diperbarui secara otomatis.</p>
+          <h2 id="paramHeading" class="section-title">Parameter Perhitungan</h2>
+          <p class="section-subtitle">Pilih Tanggal SPK dan Tanggal Stock Opname (SO) untuk memperbarui Total Kebutuhan,
+            Selisih, dan Perlu ITR.</p>
         </div>
         <div class="formula-pill">
           <span>Rumus ITR:</span>
@@ -104,10 +94,12 @@
         </div>
 
         <div class="control-group highlight-control">
-          <label for="inputSpkCustomDate">Pilih / Input Tanggal SPK Produksi</label>
-          <div style="display:flex; gap:6px;">
-            <input type="date" id="inputSpkCustomDate" class="form-control" style="flex:1;" value="2026-11-09" title="Pilih tanggal SPK untuk melihat atau menginput jadwal baru" />
-            <select id="selectSpkDate" class="form-control" style="flex:1.2;" title="Daftar tanggal dari Database D1 & Sheet">
+          <label for="inputSpkCustomDate">Pilih atau Input Tanggal SPK Produksi</label>
+          <div class="spk-date-pair">
+            <input type="date" id="inputSpkCustomDate" class="form-control" value="2026-11-09"
+              title="Pilih tanggal SPK untuk melihat atau menginput jadwal baru" />
+            <label for="selectSpkDate" class="sr-only">Daftar tanggal SPK tersimpan</label>
+            <select id="selectSpkDate" class="form-control" title="Daftar tanggal dari Database D1 dan Google Sheet">
               <option value="">Memuat tanggal...</option>
             </select>
           </div>
@@ -128,135 +120,119 @@
       </div>
     </section>
 
-    <!-- KPI Summary Cards -->
-    <section class="kpi-grid">
-      <div class="kpi-card card kpi-danger" id="kpiCardNeedItr">
-        <div class="kpi-top">
+    <section class="kpi-grid" aria-label="Ringkasan status stok dan SPK">
+      <button type="button" class="kpi-card card kpi-interactive kpi-danger" id="kpiCardNeedItr">
+        <span class="kpi-top">
           <span class="kpi-label">Item Perlu ITR (Kurang Stok)</span>
-          <div class="kpi-icon danger">
-            <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
-              <path d="M10.29 3.86L1.82 18a2 2 0 0 0 1.71 3h16.94a2 2 0 0 0 1.71-3L13.71 3.86a2 2 0 0 0-3.42 0z"></path>
-              <line x1="12" y1="9" x2="12" y2="13"></line>
-              <line x1="12" y1="17" x2="12.01" y2="17"></line>
-            </svg>
-          </div>
-        </div>
-        <div class="kpi-value" id="kpiNeedItrCount">-</div>
-        <div class="kpi-meta" id="kpiNeedItrSub">Menunggu data...</div>
-      </div>
+          <span class="kpi-tag tag-danger">Prioritas</span>
+        </span>
+        <span class="kpi-value" id="kpiNeedItrCount">-</span>
+        <span class="kpi-meta" id="kpiNeedItrSub">Menunggu data...</span>
+      </button>
 
-      <div class="kpi-card card kpi-success" id="kpiCardSafe">
-        <div class="kpi-top">
+      <button type="button" class="kpi-card card kpi-interactive kpi-success" id="kpiCardSafe">
+        <span class="kpi-top">
           <span class="kpi-label">Stok Produksi Aman</span>
-          <div class="kpi-icon success">
-            <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
-              <path d="M22 11.08V12a10 10 0 1 1-5.93-9.14"></path>
-              <polyline points="22 4 12 14.01 9 11.01"></polyline>
-            </svg>
-          </div>
-        </div>
-        <div class="kpi-value" id="kpiSafeCount">-</div>
-        <div class="kpi-meta" id="kpiSafeSub">Stok PRD mencukupi kebutuhan</div>
-      </div>
+          <span class="kpi-tag tag-safe">Aman</span>
+        </span>
+        <span class="kpi-value" id="kpiSafeCount">-</span>
+        <span class="kpi-meta" id="kpiSafeSub">Stok PRD mencukupi kebutuhan</span>
+      </button>
 
-      <div class="kpi-card card kpi-warning" id="kpiCardWrhAlert">
-        <div class="kpi-top">
+      <button type="button" class="kpi-card card kpi-interactive kpi-warning" id="kpiCardWrhAlert">
+        <span class="kpi-top">
           <span class="kpi-label">Peringatan Stok Gudang (WRH)</span>
-          <div class="kpi-icon warning">
-            <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
-              <circle cx="12" cy="12" r="10"></circle>
-              <line x1="12" y1="8" x2="12" y2="12"></line>
-              <line x1="12" y1="16" x2="12.01" y2="16"></line>
-            </svg>
-          </div>
-        </div>
-        <div class="kpi-value" id="kpiWrhAlertCount">-</div>
-        <div class="kpi-meta" id="kpiWrhAlertSub">Item dengan Perlu ITR &gt; Stok Gudang</div>
-      </div>
+          <span class="kpi-tag tag-warning">Cek WRH</span>
+        </span>
+        <span class="kpi-value" id="kpiWrhAlertCount">-</span>
+        <span class="kpi-meta" id="kpiWrhAlertSub">Item dengan Perlu ITR &gt; Stok Gudang</span>
+      </button>
 
-      <div class="kpi-card card kpi-primary" id="kpiCardSpkTotal">
+      <div class="kpi-card card kpi-static" id="kpiCardSpkTotal">
         <div class="kpi-top">
           <span class="kpi-label">Target Produksi SPK</span>
-          <div class="kpi-icon primary">
-            <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
-              <rect x="2" y="7" width="20" height="14" rx="2" ry="2"></rect>
-              <path d="M16 21V5a2 2 0 0 0-2-2h-4a2 2 0 0 0-2 2v16"></path>
-            </svg>
-          </div>
+          <span class="kpi-tag tag-neutral">SPK Aktif</span>
         </div>
         <div class="kpi-value" id="kpiSpkTotalBoxes">-</div>
         <div class="kpi-meta" id="kpiSpkActiveVariants">Total Box pada Tanggal SPK</div>
       </div>
     </section>
 
-    <!-- Target SPK Breakdown & Direct Input Panel -->
-    <section class="spk-panel card">
+    <section class="spk-panel card" aria-labelledby="spkPanelHeading">
       <div class="spk-panel-header">
         <div>
-          <h3 class="spk-title">
-            <span>Input &amp; Rincian Target SPK Produksi Harian (Varian Kue)</span>
+          <h2 id="spkPanelHeading" class="spk-title">
+            <span>Input &amp; Rincian Target SPK Produksi Harian</span>
             <span class="badge badge-blue" id="spkPanelDateBadge">-</span>
-            <span class="badge" id="spkSourceBadge" style="background:#dcfce7;color:#15803d;">Google Sheet</span>
-          </h3>
-          <p class="spk-subtitle">Ketik jumlah target <strong>Box</strong> per varian kue di bawah ini lalu klik <strong>Simpan SPK ke Database (D1)</strong> untuk menyimpan jadwal produksi tanggal terpilih.</p>
+            <span class="badge badge-source" id="spkSourceBadge">Google Sheet</span>
+          </h2>
+          <p class="spk-subtitle">Isi jumlah target <strong>Box</strong> per varian kue lalu klik <strong>Simpan SPK
+              ke Database (D1)</strong> untuk menyimpan jadwal produksi tanggal terpilih.</p>
         </div>
         <div class="spk-actions">
-          <button id="btnClearSpkZero" class="btn btn-sm btn-outline" title="Nolkan semua angka varian untuk mulai input baru">Set 0 (Kosongkan)</button>
-          <button id="btnResetSpkSim" class="btn btn-sm btn-ghost hidden" title="Kembalikan ke data awal">Batal / Reset</button>
-          <button id="btnSaveSpkD1" class="btn btn-sm btn-primary" title="Simpan jadwal SPK tanggal ini ke Database Cloudflare D1">
-            <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+          <button type="button" id="btnClearSpkZero" class="btn btn-sm btn-outline"
+            title="Nolkan semua angka varian untuk mulai input baru">Set 0 (Kosongkan)</button>
+          <button type="button" id="btnResetSpkSim" class="btn btn-sm btn-ghost hidden"
+            title="Kembalikan ke data awal">Batal / Reset</button>
+          <button type="button" id="btnSaveSpkD1" class="btn btn-sm btn-primary"
+            title="Simpan jadwal SPK tanggal ini ke Database Cloudflare D1">
+            <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"
+              aria-hidden="true">
               <path d="M19 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h11l5 5v11a2 2 0 0 1-2 2z"></path>
               <polyline points="17 21 17 13 7 13 7 21"></polyline>
               <polyline points="7 3 7 8 15 8"></polyline>
             </svg>
             <span id="btnSaveSpkLabel">Simpan SPK ke Database (D1)</span>
           </button>
-          <button id="btnToggleSpk" class="btn btn-sm btn-outline">Sembunyikan</button>
+          <button type="button" id="btnToggleSpk" class="btn btn-sm btn-outline"
+            aria-expanded="true" aria-controls="spkVariantsGrid">Sembunyikan</button>
         </div>
       </div>
       <div id="spkVariantsGrid" class="spk-variants-grid">
-        <!-- Populated by JS -->
       </div>
     </section>
 
-    <!-- Main Table Filter & Toolbar -->
-    <section class="table-section card">
+    <section class="table-section card" aria-label="Tabel kebutuhan bahan baku dan perhitungan ITR">
       <div class="table-toolbar">
-        <div class="filter-tabs" role="tablist">
-          <button class="filter-tab active" data-filter="all">
+        <div class="filter-tabs" role="tablist" aria-label="Filter status stok bahan baku">
+          <button type="button" role="tab" aria-selected="true" class="filter-tab active" data-filter="all">
             Semua Item <span class="tab-count" id="countAll">0</span>
           </button>
-          <button class="filter-tab tab-danger" data-filter="need_itr">
+          <button type="button" role="tab" aria-selected="false" class="filter-tab tab-danger" data-filter="need_itr">
             Perlu ITR <span class="tab-count" id="countNeedItr">0</span>
           </button>
-          <button class="filter-tab tab-success" data-filter="safe">
+          <button type="button" role="tab" aria-selected="false" class="filter-tab tab-success" data-filter="safe">
             Stok Aman <span class="tab-count" id="countSafe">0</span>
           </button>
-          <button class="filter-tab tab-warning" data-filter="wrh_short">
+          <button type="button" role="tab" aria-selected="false" class="filter-tab tab-warning" data-filter="wrh_short">
             Gudang Kurang <span class="tab-count" id="countWrhShort">0</span>
           </button>
         </div>
 
         <div class="toolbar-controls">
           <div class="search-box">
-            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+            <label for="searchInput" class="sr-only">Cari Kode SAP atau Nama Bahan Baku</label>
+            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"
+              aria-hidden="true">
               <circle cx="11" cy="11" r="8"></circle>
               <line x1="21" y1="21" x2="16.65" y2="16.65"></line>
             </svg>
-            <input type="text" id="searchInput" placeholder="Cari Kode SAP atau Nama Bahan Baku..." />
+            <input type="search" id="searchInput" placeholder="Cari Kode SAP atau Bahan Baku..." />
           </div>
 
+          <label for="categoryFilter" class="sr-only">Filter kategori SAP</label>
           <select id="categoryFilter" class="form-control form-control-sm">
             <option value="ALL">Semua Kategori SAP</option>
-            <option value="RM">RM — Raw Material</option>
-            <option value="PM">PM — Packaging Material</option>
-            <option value="PP">PP — Premix / Preparation</option>
-            <option value="LV">LV — Lapis / Olahan</option>
+            <option value="RM">RM: Raw Material</option>
+            <option value="PM">PM: Packaging Material</option>
+            <option value="PP">PP: Premix / Preparation</option>
+            <option value="LV">LV: Lapis / Olahan</option>
             <option value="OTHER">Lainnya (AP, GL, PREY, LRCM)</option>
           </select>
 
-          <button id="btnExportCsv" class="btn btn-sm btn-outline" title="Unduh tabel saat ini ke CSV">
-            <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+          <button type="button" id="btnExportCsv" class="btn btn-sm btn-outline" title="Unduh tabel saat ini ke CSV">
+            <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"
+              aria-hidden="true">
               <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"></path>
               <polyline points="7 10 12 15 17 10"></polyline>
               <line x1="12" y1="15" x2="12" y2="3"></line>
@@ -264,8 +240,9 @@
             <span>Export CSV</span>
           </button>
 
-          <button id="btnPrintItr" class="btn btn-sm btn-primary" title="Cetak Daftar Permintaan ITR">
-            <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+          <button type="button" id="btnPrintItr" class="btn btn-sm btn-primary" title="Cetak Daftar Permintaan ITR">
+            <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"
+              aria-hidden="true">
               <polyline points="6 9 6 2 18 2 18 9"></polyline>
               <path d="M6 18H4a2 2 0 0 1-2-2v-5a2 2 0 0 1 2-2h16a2 2 0 0 1 2 2v5a2 2 0 0 1-2 2h-2"></path>
               <rect x="6" y="14" width="12" height="8"></rect>
@@ -275,34 +252,48 @@
         </div>
       </div>
 
-      <!-- Print Header (Only visible when printing) -->
       <div class="print-only-header">
-        <h2>FORM PERMINTAAN TRANSFER BAHAN BAKU (ITR) — PRODUKSI MAKASSAR</h2>
+        <h2>FORM PERMINTAAN TRANSFER BAHAN BAKU (ITR): PRODUKSI MAKASSAR</h2>
         <p id="printMetaInfo"></p>
       </div>
 
-      <!-- Data Table -->
       <div class="table-responsive">
         <table class="data-table" id="rmpmTable">
           <thead>
             <tr>
-              <th class="col-no">#</th>
-              <th class="col-sap sortable" data-sort="kodeSap">Kode SAP</th>
-              <th class="col-name sortable" data-sort="bahanBaku">Bahan Baku</th>
-              <th class="col-uom">Satuan</th>
-              <th class="col-num sortable" data-sort="totalKebutuhan">Total Kebutuhan</th>
-              <th class="col-num sortable" data-sort="stokProduksi">Stok Produksi</th>
-              <th class="col-num sortable" data-sort="stokGudang">Stok Gudang</th>
-              <th class="col-num sortable" data-sort="selisih">Selisih (PRD - Keb)</th>
-              <th class="col-num sortable" data-sort="bulky">Bulky</th>
-              <th class="col-num col-itr sortable" data-sort="perluItr">Perlu ITR</th>
-              <th class="col-actual">Aktual</th>
-              <th class="col-status">Status</th>
+              <th class="col-no" scope="col">#</th>
+              <th class="col-sap sortable" scope="col" data-sort="kodeSap" aria-sort="none">
+                <button type="button" class="sort-btn">Kode SAP</button>
+              </th>
+              <th class="col-name sortable" scope="col" data-sort="bahanBaku" aria-sort="none">
+                <button type="button" class="sort-btn">Bahan Baku</button>
+              </th>
+              <th class="col-uom" scope="col">Satuan</th>
+              <th class="col-num sortable" scope="col" data-sort="totalKebutuhan" aria-sort="none">
+                <button type="button" class="sort-btn sort-btn-right">Total Kebutuhan</button>
+              </th>
+              <th class="col-num sortable" scope="col" data-sort="stokProduksi" aria-sort="none">
+                <button type="button" class="sort-btn sort-btn-right">Stok Produksi</button>
+              </th>
+              <th class="col-num sortable" scope="col" data-sort="stokGudang" aria-sort="none">
+                <button type="button" class="sort-btn sort-btn-right">Stok Gudang</button>
+              </th>
+              <th class="col-num sortable" scope="col" data-sort="selisih" aria-sort="none">
+                <button type="button" class="sort-btn sort-btn-right">Selisih (PRD - Keb)</button>
+              </th>
+              <th class="col-num sortable" scope="col" data-sort="bulky" aria-sort="none">
+                <button type="button" class="sort-btn sort-btn-right">Bulky</button>
+              </th>
+              <th class="col-num col-itr sortable" scope="col" data-sort="perluItr" aria-sort="none">
+                <button type="button" class="sort-btn sort-btn-right">Perlu ITR</button>
+              </th>
+              <th class="col-actual" scope="col">Aktual</th>
+              <th class="col-status" scope="col">Status</th>
             </tr>
           </thead>
           <tbody id="rmpmTableBody">
             <tr>
-              <td colspan="12" class="empty-state">Memuat data dari Google Spreadsheet...</td>
+              <td colspan="12" class="empty-state">Memuat data kebutuhan RMPM dari Google Sheets dan Cloudflare D1...</td>
             </tr>
           </tbody>
         </table>
@@ -310,60 +301,70 @@
     </section>
   </main>
 
-  <!-- Modal Detail BOM per Bahan Baku -->
-  <div id="bomModal" class="modal-backdrop hidden">
+  <footer class="site-footer">
+    <div class="container footer-inner">
+      <span>Operasional Produksi Makassar: Perhitungan Kebutuhan RMPM &amp; ITR</span>
+      <span>Sumber data: Google Sheets &amp; Cloudflare D1</span>
+    </div>
+  </footer>
+
+  <div id="bomModal" class="modal-backdrop hidden" role="dialog" aria-modal="true" aria-labelledby="modalMaterialTitle">
     <div class="modal-card">
       <div class="modal-header">
         <div>
           <span class="badge badge-blue" id="modalSapBadge">RM00001</span>
           <h3 id="modalMaterialTitle">Rincian Pemakaian BOM</h3>
         </div>
-        <button id="btnCloseModal" class="btn-icon" aria-label="Tutup">&times;</button>
+        <button type="button" id="btnCloseModal" class="btn-icon" aria-label="Tutup dialog rincian BOM">&times;</button>
       </div>
       <div class="modal-body">
         <p id="modalSubtitle" class="modal-subtitle"></p>
-        <table class="modal-table">
-          <thead>
-            <tr>
-              <th>Varian Kue</th>
-              <th class="text-right">Qty BOM / Box</th>
-              <th class="text-right">Target SPK (Box)</th>
-              <th class="text-right">Total Kebutuhan</th>
-            </tr>
-          </thead>
-          <tbody id="modalBomBody"></tbody>
-          <tfoot>
-            <tr>
-              <th colspan="3" class="text-right">Total Kebutuhan Bahan Baku</th>
-              <th class="text-right" id="modalTotalKebutuhan">0</th>
-            </tr>
-          </tfoot>
-        </table>
+        <div class="modal-table-wrap">
+          <table class="modal-table">
+            <thead>
+              <tr>
+                <th scope="col">Varian Kue</th>
+                <th scope="col" class="text-right">Qty BOM / Box</th>
+                <th scope="col" class="text-right">Target SPK (Box)</th>
+                <th scope="col" class="text-right">Total Kebutuhan</th>
+              </tr>
+            </thead>
+            <tbody id="modalBomBody"></tbody>
+            <tfoot>
+              <tr>
+                <th colspan="3" class="text-right">Total Kebutuhan Bahan Baku</th>
+                <th class="text-right" id="modalTotalKebutuhan">0</th>
+              </tr>
+            </tfoot>
+          </table>
+        </div>
       </div>
     </div>
   </div>
 
-  <!-- Modal Database BOM (Cloudflare D1) -->
-  <div id="bomDbModal" class="modal-backdrop hidden">
+  <div id="bomDbModal" class="modal-backdrop hidden" role="dialog" aria-modal="true" aria-labelledby="bomDbModalTitle">
     <div class="modal-card modal-lg">
       <div class="modal-header">
         <div>
           <span class="badge badge-blue" id="bomDbSourceBadge">Cloudflare D1 Database</span>
-          <h3>Manajemen Resep BOM (Bill of Materials)</h3>
+          <h3 id="bomDbModalTitle">Manajemen Resep BOM (Bill of Materials)</h3>
         </div>
-        <button id="btnCloseBomDbModal" class="btn-icon" aria-label="Tutup">&times;</button>
+        <button type="button" id="btnCloseBomDbModal" class="btn-icon" aria-label="Tutup dialog database BOM">&times;</button>
       </div>
       <div class="modal-body">
         <div class="bom-db-toolbar">
           <div class="bom-db-filters">
+            <label for="bomDbVariantFilter" class="sr-only">Filter varian kue</label>
             <select id="bomDbVariantFilter" class="form-control form-control-sm">
               <option value="ALL">Semua Varian Kue</option>
             </select>
-            <input type="text" id="bomDbSearch" class="form-control form-control-sm"
+            <label for="bomDbSearch" class="sr-only">Cari bahan baku atau kode</label>
+            <input type="search" id="bomDbSearch" class="form-control form-control-sm"
               placeholder="Cari bahan baku / kode..." />
           </div>
-          <button id="btnSyncBomFromSheet" class="btn btn-sm btn-primary">
-            <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+          <button type="button" id="btnSyncBomFromSheet" class="btn btn-sm btn-primary">
+            <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"
+              aria-hidden="true">
               <polyline points="23 4 23 10 17 10"></polyline>
               <polyline points="1 20 1 14 7 14"></polyline>
               <path d="M3.51 9a9 9 0 0 1 14.85-3.36L23 10M1 14l4.64 4.36A9 9 0 0 0 20.49 15"></path>
@@ -372,29 +373,42 @@
           </button>
         </div>
 
-        <!-- Form Tambah Resep BOM ke Cloudflare D1 -->
         <form id="bomDbAddForm" class="bom-db-form">
-          <input type="text" id="newBomVariant" class="form-control form-control-sm"
-            placeholder="Varian Kue (mis: LAPIS KEJU)" required />
-          <input type="text" id="newBomMaterial" class="form-control form-control-sm"
-            placeholder="Bahan Baku / Kode (mis: RM00001)" required />
-          <input type="text" id="newBomSatuan" class="form-control form-control-sm" placeholder="Satuan (KG/PCS)"
-            value="KG" required />
-          <input type="number" step="any" id="newBomQty" class="form-control form-control-sm" placeholder="Qty per Box"
-            required />
-          <button type="submit" class="btn btn-sm btn-outline">+ Simpan ke D1</button>
+          <div class="bom-field">
+            <label for="newBomVariant">Varian Kue</label>
+            <input type="text" id="newBomVariant" class="form-control form-control-sm"
+              placeholder="Contoh: LAPIS KEJU" required />
+          </div>
+          <div class="bom-field">
+            <label for="newBomMaterial">Bahan Baku / Kode</label>
+            <input type="text" id="newBomMaterial" class="form-control form-control-sm"
+              placeholder="Contoh: RM00001" required />
+          </div>
+          <div class="bom-field">
+            <label for="newBomSatuan">Satuan</label>
+            <input type="text" id="newBomSatuan" class="form-control form-control-sm"
+              placeholder="KG / PCS" value="KG" required />
+          </div>
+          <div class="bom-field">
+            <label for="newBomQty">Qty / Box</label>
+            <input type="number" step="any" min="0.000001" id="newBomQty" class="form-control form-control-sm"
+              placeholder="0.015" required />
+          </div>
+          <div class="bom-field bom-field-submit">
+            <button type="submit" class="btn btn-sm btn-outline">Simpan ke D1</button>
+          </div>
         </form>
 
-        <div class="table-responsive" style="max-height: 48vh;">
+        <div class="table-responsive modal-table-scroll">
           <table class="modal-table">
             <thead>
               <tr>
-                <th>#</th>
-                <th>Varian Kue</th>
-                <th>Bahan Baku / Kode</th>
-                <th>Satuan</th>
-                <th class="text-right">Qty per Box</th>
-                <th class="text-right">Aksi</th>
+                <th scope="col">#</th>
+                <th scope="col">Varian Kue</th>
+                <th scope="col">Bahan Baku / Kode</th>
+                <th scope="col">Satuan</th>
+                <th scope="col" class="text-right">Qty per Box</th>
+                <th scope="col" class="text-right">Aksi</th>
               </tr>
             </thead>
             <tbody id="bomDbTableBody"></tbody>
@@ -404,7 +418,7 @@
     </div>
   </div>
 
-  <script src="app.js"></script>
+  <script src="app.js" defer></script>
 </body>
 
 </html>

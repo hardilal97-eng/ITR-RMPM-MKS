@@ -1,6 +1,6 @@
 /**
- * Dashboard Kebutuhan RMPM & Perhitungan ITR — Produksi Makassar
- * Terhubung secara real-time dengan Google Sheets menggunakan Google Visualization JSONP API
+ * Dashboard Kebutuhan RMPM & Perhitungan ITR: Produksi Makassar
+ * Terhubung dengan Google Sheets (JSONP) dan Cloudflare D1.
  */
 
 const MAIN_SPREADSHEET_ID = '1zNqfqYFt4DTstU2AnHJFrkgtBH7Ee1mOqw79pHvUxfQ';
@@ -568,22 +568,18 @@ function updateSpkHeaderBadges() {
   badge.textContent = isoDate ? formatIsoToReadable(isoDate) : '-';
 
   if (sourceBadge) {
+    sourceBadge.className = 'badge badge-source';
     if (hasSim) {
       sourceBadge.textContent = 'Sedang Diedit (Belum Disimpan)';
-      sourceBadge.style.background = '#fef3c7';
-      sourceBadge.style.color = '#b45309';
+      sourceBadge.classList.add('is-editing');
     } else if (isSavedInD1) {
-      sourceBadge.textContent = '★ Tersimpan di Database D1';
-      sourceBadge.style.background = '#dbeafe';
-      sourceBadge.style.color = '#1d4ed8';
+      sourceBadge.textContent = 'Tersimpan di Database D1';
+      sourceBadge.classList.add('is-d1');
     } else if (state.selectedSpkColIndex !== null) {
       sourceBadge.textContent = 'Data Google Sheet';
-      sourceBadge.style.background = '#dcfce7';
-      sourceBadge.style.color = '#15803d';
     } else {
       sourceBadge.textContent = 'Tanggal Baru (Silakan Input SPK)';
-      sourceBadge.style.background = '#f1f5f9';
-      sourceBadge.style.color = '#475569';
+      sourceBadge.classList.add('is-new');
     }
   }
 
@@ -599,15 +595,17 @@ function renderSpkVariantsPanel() {
   updateSpkHeaderBadges();
 
   grid.innerHTML = '';
-  state.spkData.variants.forEach((v) => {
+  state.spkData.variants.forEach((v, idx) => {
     const currentQty = getEffectiveSpkQtyForVariant(v.nameUpper);
+    const inputId = `spkVarInput_${idx}`;
 
     const card = document.createElement('div');
     card.className = `spk-variant-card ${currentQty > 0 ? 'active-spk' : ''}`;
     card.innerHTML = `
-      <div class="spk-variant-name">${v.name}</div>
+      <label class="spk-variant-name" for="${inputId}">${v.name}</label>
       <div class="spk-variant-input-wrap">
         <input
+          id="${inputId}"
           type="number"
           min="0"
           step="1"
@@ -688,9 +686,27 @@ function renderTable() {
   if (rows.length === 0) {
     tbody.innerHTML = `
       <tr>
-        <td colspan="12" class="empty-state">Tidak ada item bahan baku yang sesuai dengan filter pencarian.</td>
+        <td colspan="12" class="empty-state">
+          <div>Tidak ada bahan baku yang cocok dengan filter atau kata kunci saat ini.</div>
+          <div class="state-actions">
+            <button type="button" id="btnResetFilters" class="btn btn-sm btn-outline">Reset Semua Filter</button>
+          </div>
+        </td>
       </tr>
     `;
+    document.getElementById('btnResetFilters')?.addEventListener('click', () => {
+      state.activeFilter = 'all';
+      state.categoryFilter = 'ALL';
+      state.searchQuery = '';
+      document.getElementById('searchInput').value = '';
+      document.getElementById('categoryFilter').value = 'ALL';
+      document.querySelectorAll('.filter-tab').forEach((t) => {
+        const isAll = t.getAttribute('data-filter') === 'all';
+        t.classList.toggle('active', isAll);
+        t.setAttribute('aria-selected', String(isAll));
+      });
+      renderTable();
+    });
     return;
   }
 
@@ -736,6 +752,7 @@ function renderTable() {
               type="text"
               class="actual-input"
               data-sap="${r.kodeSap}"
+              aria-label="Aktual ITR untuk ${r.bahanBaku}"
               value="${r.aktual !== undefined && r.aktual !== null ? r.aktual : ''}"
               placeholder="-"
             />
@@ -844,7 +861,7 @@ function populateSpkDateDropdown(preferredIsoDate) {
   d1Dates.forEach((iso) => {
     const opt = document.createElement('option');
     opt.value = iso;
-    opt.textContent = `★ ${formatIsoToReadable(iso)} (Database D1)`;
+    opt.textContent = `${formatIsoToReadable(iso)} (Database D1)`;
     select.appendChild(opt);
     addedIso.add(iso);
   });
@@ -1140,7 +1157,7 @@ async function saveCurrentSpkToD1() {
     populateSpkDateDropdown(isoDate);
     recalculateAndRender();
 
-    if (label) label.textContent = 'Tersimpan di D1 ✓';
+    if (label) label.textContent = 'Tersimpan di D1';
     setTimeout(() => {
       if (label) label.textContent = origLabel;
     }, 2200);
@@ -1201,6 +1218,22 @@ async function loadAllSpreadsheetData(preserveDates = false) {
   } catch (err) {
     console.error(err);
     setSyncStatus('error', `Gagal sinkronisasi: ${err.message}`);
+    const tbody = document.getElementById('rmpmTableBody');
+    if (tbody) {
+      tbody.innerHTML = `
+        <tr>
+          <td colspan="12" class="empty-state">
+            <div><strong>Gagal memuat data spreadsheet:</strong> ${err.message}</div>
+            <div class="state-actions">
+              <button type="button" id="btnRetryLoad" class="btn btn-sm btn-primary">Coba Muat Ulang</button>
+            </div>
+          </td>
+        </tr>
+      `;
+      document.getElementById('btnRetryLoad')?.addEventListener('click', () => {
+        loadAllSpreadsheetData(preserveDates);
+      });
+    }
   }
 }
 
@@ -1301,19 +1334,22 @@ function initEventListeners() {
     }
   });
 
-  // Sembunyikan / Tampilkan Rincian SPK
   document.getElementById('btnToggleSpk').addEventListener('click', (e) => {
     state.spkPanelVisible = !state.spkPanelVisible;
     const grid = document.getElementById('spkVariantsGrid');
     grid.classList.toggle('hidden', !state.spkPanelVisible);
-    e.target.textContent = state.spkPanelVisible ? 'Sembunyikan Rincian' : 'Tampilkan Rincian';
+    e.currentTarget.setAttribute('aria-expanded', String(state.spkPanelVisible));
+    e.currentTarget.textContent = state.spkPanelVisible ? 'Sembunyikan' : 'Tampilkan';
   });
 
-  // Filter Tabs
   document.querySelectorAll('.filter-tab').forEach((tab) => {
     tab.addEventListener('click', () => {
-      document.querySelectorAll('.filter-tab').forEach((t) => t.classList.remove('active'));
+      document.querySelectorAll('.filter-tab').forEach((t) => {
+        t.classList.remove('active');
+        t.setAttribute('aria-selected', 'false');
+      });
       tab.classList.add('active');
+      tab.setAttribute('aria-selected', 'true');
       state.activeFilter = tab.getAttribute('data-filter');
       renderTable();
     });
@@ -1342,9 +1378,9 @@ function initEventListeners() {
     renderTable();
   });
 
-  // Sorting Kolom Tabel
   document.querySelectorAll('.data-table thead th.sortable').forEach((th) => {
-    th.addEventListener('click', () => {
+    const trigger = th.querySelector('.sort-btn') || th;
+    trigger.addEventListener('click', () => {
       const field = th.getAttribute('data-sort');
       if (state.sortField === field) {
         state.sortAsc = !state.sortAsc;
@@ -1352,34 +1388,43 @@ function initEventListeners() {
         state.sortField = field;
         state.sortAsc = field === 'kodeSap' || field === 'bahanBaku';
       }
+      document.querySelectorAll('.data-table thead th.sortable').forEach((el) => {
+        el.setAttribute('aria-sort', 'none');
+      });
+      th.setAttribute('aria-sort', state.sortAsc ? 'ascending' : 'descending');
       renderTable();
     });
   });
 
-  // Export CSV & Cetak Form ITR
   document.getElementById('btnExportCsv').addEventListener('click', exportCurrentTableToCsv);
   document.getElementById('btnPrintItr').addEventListener('click', () => {
     window.print();
   });
 
-  // Tutup Modal BOM
-  document.getElementById('btnCloseModal').addEventListener('click', () => {
-    document.getElementById('bomModal').classList.add('hidden');
-  });
+  const closeBomModal = () => document.getElementById('bomModal').classList.add('hidden');
+  const closeBomDbModal = () => document.getElementById('bomDbModal').classList.add('hidden');
+
+  document.getElementById('btnCloseModal').addEventListener('click', closeBomModal);
   document.getElementById('bomModal').addEventListener('click', (e) => {
-    if (e.target.id === 'bomModal') {
-      document.getElementById('bomModal').classList.add('hidden');
-    }
+    if (e.target.id === 'bomModal') closeBomModal();
   });
 
-  // Modal Database BOM (Cloudflare D1)
   document.getElementById('btnOpenBomDb').addEventListener('click', openBomDbModal);
-  document.getElementById('btnCloseBomDbModal').addEventListener('click', () => {
-    document.getElementById('bomDbModal').classList.add('hidden');
-  });
+  document.getElementById('btnCloseBomDbModal').addEventListener('click', closeBomDbModal);
   document.getElementById('bomDbModal').addEventListener('click', (e) => {
-    if (e.target.id === 'bomDbModal') {
-      document.getElementById('bomDbModal').classList.add('hidden');
+    if (e.target.id === 'bomDbModal') closeBomDbModal();
+  });
+
+  document.addEventListener('keydown', (e) => {
+    if (e.key !== 'Escape') return;
+    const bomModal = document.getElementById('bomModal');
+    const bomDbModal = document.getElementById('bomDbModal');
+    if (bomModal && !bomModal.classList.contains('hidden')) {
+      closeBomModal();
+    }
+    if (bomDbModal && !bomDbModal.classList.contains('hidden')) {
+      closeBomDbModal();
+      document.getElementById('btnOpenBomDb')?.focus();
     }
   });
   document.getElementById('bomDbVariantFilter').addEventListener('change', renderBomDbModalTable);
