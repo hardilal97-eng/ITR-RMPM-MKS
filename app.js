@@ -2316,7 +2316,7 @@ async function buildFormItrCanvas() {
         <div style="height:46px;border-bottom:1px solid #334155;width:76%;margin:0 auto;"></div>
       </div>
       <div>
-        <div style="font-weight:600;">Mengetahui (SPV / PPIC)</div>
+        <div style="font-weight:600;">Mengetahui (SPV)</div>
         <div style="height:46px;border-bottom:1px solid #334155;width:76%;margin:0 auto;"></div>
       </div>
     </div>
