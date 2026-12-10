@@ -504,6 +504,32 @@ select:disabled {
   background: var(--cta-hover);
 }
 
+.btn-saved-pill {
+  background: #0d9488;
+  color: #ffffff;
+  border-radius: 999px;
+  padding: 9px 18px;
+  min-height: 40px;
+  font-weight: 700;
+  border: 1px solid rgba(255, 255, 255, 0.35);
+  box-shadow: 0 2px 8px rgba(13, 148, 136, 0.35);
+}
+
+.btn-saved-pill:hover:not(:disabled) {
+  background: #0f766e;
+}
+
+.btn-saved {
+  background: #ecfdf5;
+  color: #065f46;
+  border: 1.5px solid #059669;
+  font-weight: 700;
+}
+
+.btn-saved:hover:not(:disabled) {
+  background: #d1fae5;
+}
+
 .overlap-card {
   margin-top: 0;
   position: relative;
@@ -1116,6 +1142,31 @@ select:disabled {
   border-radius: 4px;
 }
 
+.bulky-input {
+  width: 68px;
+  min-height: 30px;
+  padding: 3px 6px;
+  border: 1px solid var(--border-color);
+  border-radius: 5px;
+  font-family: 'IBM Plex Mono', monospace;
+  font-size: 12.5px;
+  font-weight: 600;
+  text-align: right;
+  color: var(--text-main);
+  background: #ffffff;
+}
+
+.bulky-input:hover {
+  border-color: var(--brand);
+}
+
+.bulky-input.is-adjusted {
+  border-color: var(--brand);
+  background: var(--brand-soft);
+  color: var(--brand);
+  font-weight: 700;
+}
+
 .final-itr-input {
   width: 96px;
   min-height: 34px;
@@ -1512,7 +1563,8 @@ select:disabled {
     print-color-adjust: exact;
   }
 
-  .final-itr-input {
+  .final-itr-input,
+  .bulky-input {
     border: none !important;
     background: transparent !important;
     color: #000000 !important;
@@ -1522,6 +1574,11 @@ select:disabled {
     min-height: 0;
     padding: 0;
     text-align: right;
+  }
+
+  .bulky-input {
+    width: 44px;
+    font-weight: 600;
   }
 
   .print-only-footer {

@@ -74,6 +74,8 @@ const state = {
   spkAvailable: false,
   prdAvailable: false,
   wrhAvailable: false,
+  savedSpkDates: new Set(),
+  savedItrDates: new Set(),
   finalOverrides: {},
   computedRows: [],
   activeFilter: 'all',
@@ -389,6 +391,7 @@ async function fetchSpkForDate(isoDate) {
   if (inputEl) inputEl.disabled = false;
   const tDone = new Date().toLocaleTimeString('id-ID', { hour: '2-digit', minute: '2-digit' });
   setSyncStatus('online', `Sinkron ${tDone}`);
+  updateSavedButtonsUI();
   renderSpkGrid();
   recalculateAndRender();
 }
@@ -652,6 +655,93 @@ function getFinalOverrideKey(kodeSap) {
   return `${state.spkDate}_BOM${state.activeBomVersionId}__${kodeSap}`;
 }
 
+function getBulkyOverrideKey(kodeSap) {
+  return `BULKY__${kodeSap}`;
+}
+
+async function saveBulkyOverride(kodeSap, value) {
+  const key = getBulkyOverrideKey(kodeSap);
+  if (value === '' || value === null || isNaN(value) || Number(value) <= 0) {
+    delete state.finalOverrides[key];
+  } else {
+    state.finalOverrides[key] = Number(value);
+  }
+  try {
+    localStorage.setItem(LOCAL_FINALS_KEY, JSON.stringify(state.finalOverrides));
+  } catch (e) {}
+
+  if (window.location.protocol.startsWith('http')) {
+    try {
+      await fetch('/api/actuals', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          spkDate: 'BULKY',
+          kodeSap,
+          actualVal: value === '' || value === null || Number(value) <= 0 ? '' : String(value)
+        })
+      });
+    } catch (e) {}
+  }
+}
+
+async function loadSavedStatusCache() {
+  const spkDates = new Set();
+  const itrDates = new Set();
+
+  try {
+    const localSpk = JSON.parse(localStorage.getItem(LOCAL_SPK_D1_KEY) || '{}');
+    Object.keys(localSpk).forEach((d) => spkDates.add(d));
+  } catch (e) {}
+  try {
+    const localItr = getLocalItrHistory();
+    localItr.forEach((r) => {
+      if (r.spkDate) itrDates.add(r.spkDate);
+    });
+  } catch (e) {}
+
+  if (window.location.protocol.startsWith('http')) {
+    try {
+      const [rSpk, rItr] = await Promise.all([fetch('/api/spk'), fetch('/api/itr-history')]);
+      if (rSpk.ok) {
+        const dSpk = await rSpk.json();
+        if (dSpk.ok && dSpk.schedules) {
+          Object.keys(dSpk.schedules).forEach((d) => spkDates.add(d));
+        }
+      }
+      if (rItr.ok) {
+        const dItr = await rItr.json();
+        if (dItr.ok && Array.isArray(dItr.records)) {
+          dItr.records.forEach((r) => {
+            if (r.spkDate) itrDates.add(r.spkDate);
+          });
+        }
+      }
+    } catch (e) {}
+  }
+
+  state.savedSpkDates = spkDates;
+  state.savedItrDates = itrDates;
+  updateSavedButtonsUI();
+}
+
+function updateSavedButtonsUI() {
+  const spkSaved = state.savedSpkDates.has(state.spkDate);
+  const itrSaved = state.savedItrDates.has(state.spkDate);
+
+  const btnSpk = document.getElementById('btnSaveSpkD1');
+  if (btnSpk) {
+    btnSpk.className = spkSaved ? 'btn btn-xs btn-saved' : 'btn btn-xs btn-brand';
+    btnSpk.textContent = spkSaved ? 'SPK Tersimpan (Update)' : 'Simpan SPK';
+  }
+
+  const btnItr = document.getElementById('btnSaveItrHistory');
+  if (btnItr) {
+    btnItr.className = itrSaved ? 'btn btn-saved-pill' : 'btn btn-gold-pill';
+    btnItr.textContent = itrSaved ? 'ITR Tersimpan (Simpan Ulang)' : 'Simpan Permintaan ITR';
+  }
+}
+
 function loadFinalOverrides() {
   try {
     state.finalOverrides = JSON.parse(localStorage.getItem(LOCAL_FINALS_KEY) || '{}');
@@ -757,7 +847,12 @@ function recalculateAndRender() {
     const hasWrhItem = state.wrhAvailable && state.wrhStockMap.hasOwnProperty(keySap);
     const stokProduksi = hasPrdItem ? state.prdStockMap[keySap] : 0;
     const stokGudang = hasWrhItem ? state.wrhStockMap[keySap] : 0;
-    const bulky = state.prdBulkyMap[keySap] || item.bulky || 1;
+
+    const bulkyKey = getBulkyOverrideKey(keySap);
+    const hasCustomBulky = state.finalOverrides.hasOwnProperty(bulkyKey) && Number(state.finalOverrides[bulkyKey]) > 0;
+    const defaultBulky = state.prdBulkyMap[keySap] || item.bulky || 1;
+    const bulky = hasCustomBulky ? Number(state.finalOverrides[bulkyKey]) : defaultBulky;
+
     const selisih = stokProduksi - totalKebutuhan;
     const perluItr = selisih < -1e-9 ? ceilingToMultiple(-selisih, bulky) : 0;
 
@@ -781,6 +876,7 @@ function recalculateAndRender() {
       hasWrhItem,
       selisih,
       bulky,
+      hasCustomBulky,
       perluItr,
       finalItr,
       hasCustomFinal,
@@ -901,7 +997,17 @@ function renderTable() {
           <td class="col-num">${prdCellHtml}</td>
           <td class="col-num">${wrhCellHtml}</td>
           <td class="col-num no-print ${selClass}">${selPrefix}${formatNum(r.selisih, 2)}</td>
-          <td class="col-num">${formatNum(r.bulky, 2)}</td>
+          <td class="col-num">
+            <input
+              type="number"
+              step="any"
+              min="0.001"
+              class="bulky-input ${r.hasCustomBulky ? 'is-adjusted' : ''}"
+              data-sap="${r.kodeSap}"
+              aria-label="Bulky untuk ${r.bahanBaku}"
+              value="${r.bulky}"
+            />
+          </td>
           <td class="col-num no-print">${saranHtml}</td>
           <td class="col-num col-final-cell">
             <input
@@ -922,6 +1028,16 @@ function renderTable() {
 
   tbody.querySelectorAll('.material-btn').forEach((btn) => {
     btn.addEventListener('click', () => openBomDetailModal(btn.getAttribute('data-sap')));
+  });
+
+  tbody.querySelectorAll('.bulky-input').forEach((inp) => {
+    inp.addEventListener('change', async (e) => {
+      const sap = e.target.getAttribute('data-sap');
+      const raw = e.target.value.trim();
+      const val = raw === '' ? '' : parseFloat(raw);
+      await saveBulkyOverride(sap, val);
+      recalculateAndRender();
+    });
   });
 
   tbody.querySelectorAll('.final-itr-input').forEach((inp) => {
@@ -1180,6 +1296,13 @@ function saveLocalItrHistory(list) {
 }
 
 async function saveCurrentItrHistory() {
+  if (state.savedItrDates.has(state.spkDate)) {
+    const ok = confirm(
+      `Permintaan ITR untuk SPK tanggal ${formatIsoReadable(state.spkDate)} sudah pernah disimpan sebelumnya. Yakin ingin menyimpan ulang?`
+    );
+    if (!ok) return;
+  }
+
   const activeVer = state.bomVersions.find((v) => Number(v.id) === state.activeBomVersionId);
   const bomName = activeVer ? activeVer.name : `BOM ${state.activeBomVersionId}`;
   const createdBy = state.currentUser?.fullName || 'User';
@@ -1246,13 +1369,12 @@ async function saveCurrentItrHistory() {
       }).catch(() => {});
     }
 
-    if (btn) btn.textContent = 'Tersimpan di History';
-    setTimeout(() => {
-      if (btn) btn.textContent = orig;
-    }, 2000);
+    state.savedItrDates.add(state.spkDate);
+    state.savedSpkDates.add(state.spkDate);
+    updateSavedButtonsUI();
   } catch (err) {
     alert('Gagal menyimpan history ITR: ' + err.message);
-    if (btn) btn.textContent = orig;
+    updateSavedButtonsUI();
   } finally {
     if (btn) btn.disabled = false;
   }
@@ -1360,6 +1482,7 @@ async function renderHistoryItrTable() {
       }
       saveLocalItrHistory(getLocalItrHistory().filter((r) => Number(r.id) !== id));
       showHistoryFeedback('Riwayat permintaan ITR dihapus.');
+      await loadSavedStatusCache();
       renderHistoryItrTable();
     });
   });
@@ -1464,7 +1587,7 @@ async function loadAllData() {
     state.prdDate = document.getElementById('inputPrdDate').value || '2026-12-09';
     state.wrhDate = document.getElementById('inputWrhDate').value || '2026-12-09';
 
-    await Promise.all([loadMasterRmpmList(), loadBomVersions()]);
+    await Promise.all([loadMasterRmpmList(), loadBomVersions(), loadSavedStatusCache()]);
     await loadBomForVersion(state.activeBomVersionId);
     await Promise.all([
       fetchSpkForDate(state.spkDate),
@@ -1877,6 +2000,13 @@ function initEvents() {
   document.getElementById('inputWrhDate')?.addEventListener('change', (e) => fetchWrhStockForDate(e.target.value));
 
   document.getElementById('btnSaveSpkD1')?.addEventListener('click', async (e) => {
+    if (state.savedSpkDates.has(state.spkDate)) {
+      const ok = confirm(
+        `SPK untuk tanggal ${formatIsoReadable(state.spkDate)} sudah pernah disimpan sebelumnya. Yakin ingin menyimpan ulang dan memperbarui data SPK ini?`
+      );
+      if (!ok) return;
+    }
+
     const btn = e.currentTarget;
     btn.disabled = true;
     try {
@@ -1887,7 +2017,9 @@ function initEvents() {
         const items = Object.entries(state.spkQuantities).map(([varianKue, qtyBox]) => ({ varianKue, qtyBox }));
         await fetch('/api/spk', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ spkDate: state.spkDate, items }) });
       }
-      document.getElementById('spkSourceStatus').textContent = `SPK ${formatIsoReadable(state.spkDate)} tersimpan ke Database.`;
+      state.savedSpkDates.add(state.spkDate);
+      updateSavedButtonsUI();
+      document.getElementById('spkSourceStatus').textContent = `SPK ${formatIsoReadable(state.spkDate)} (Sudah Tersimpan)`;
     } finally {
       btn.disabled = false;
     }
