@@ -2490,11 +2490,7 @@ async function sendItrToTelegram() {
 
     const caption =
       `📦 <b>FORM PERMINTAAN ITR RMPM - AGRINESIA MAKASSAR</b>\n` +
-      `📅 SPK: <b>${escHtml(formatIsoReadable(state.spkDate))}</b> (${escHtml(totalBoxText)})\n` +
-      `📋 BOM: ${escHtml(bomName)}\n` +
-      `📊 Stock PRD: ${escHtml(formatIsoReadable(state.prdDate))} | WHS: ${escHtml(formatIsoReadable(state.wrhDate))}\n` +
-      `🧾 Total Item ITR: <b>${needed.length} item</b>\n` +
-      `👤 Oleh: ${escHtml(createdBy)}`;
+      `📅 SPK: <b>${escHtml(formatIsoReadable(state.spkDate))}</b> (${escHtml(totalBoxText)})`;
 
     const formData = new FormData();
     formData.append('photo', pngBlob, `${baseName}.png`);
