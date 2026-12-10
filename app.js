@@ -61,7 +61,8 @@ const state = {
   activeBomVersionId: 1,
   bomList: [],
   d1Bound: false,
-  spkDate: '2026-12-09',
+  spkDate: '2026-12-10',
+  spkOrderDate: '2026-12-09',
   prdDate: '2026-12-09',
   wrhDate: '2026-12-09',
   spkQuantities: {},
@@ -150,6 +151,16 @@ function getCellNum(row, idx) {
     return isNaN(n) ? 0 : n;
   }
   return 0;
+}
+
+function shiftIsoDate(isoDate, offsetDays) {
+  if (!isoDate || !/^\d{4}-\d{2}-\d{2}$/.test(isoDate)) return isoDate;
+  const [y, m, d] = isoDate.split('-').map((n) => parseInt(n, 10));
+  const dt = new Date(Date.UTC(y, m - 1, d + offsetDays));
+  const yy = dt.getUTCFullYear();
+  const mm = String(dt.getUTCMonth() + 1).padStart(2, '0');
+  const dd = String(dt.getUTCDate()).padStart(2, '0');
+  return `${yy}-${mm}-${dd}`;
 }
 
 function formatIsoToTabName(isoDate, padDay = true) {
@@ -248,12 +259,16 @@ async function loadMasterRmpmList() {
 
 async function fetchSpkForDate(isoDate) {
   state.spkDate = isoDate;
-  const statusEl = document.getElementById('spkSourceStatus');
-  const tabPadded = formatIsoToTabName(isoDate, true);
-  const tabUnpadded = formatIsoToTabName(isoDate, false);
-  if (statusEl) statusEl.textContent = `Menarik SPK tab "${tabPadded}" (AY17:BB29)...`;
+  const orderDate = shiftIsoDate(isoDate, -1);
+  state.spkOrderDate = orderDate;
 
-  // Cek apakah ada SPK tersimpan manual di D1 / localStorage dulu jika sheet tidak ditemukan
+  const statusEl = document.getElementById('spkSourceStatus');
+  const tabPadded = formatIsoToTabName(orderDate, true);
+  const tabUnpadded = formatIsoToTabName(orderDate, false);
+  if (statusEl) {
+    statusEl.textContent = `SPK ${formatIsoReadable(isoDate)} -> Menarik tab order H-1 "${tabPadded}" (AY17:BB29)...`;
+  }
+
   const baseQty = {};
   DEFAULT_VARIANTS.forEach((v) => {
     baseQty[v] = 0;
@@ -277,7 +292,9 @@ async function fetchSpkForDate(isoDate) {
       if (foundCount > 0) {
         loadedFromSheet = true;
         state.spkQuantities = baseQty;
-        if (statusEl) statusEl.textContent = `SPK Terhubung: Tab "${tabName}" (${foundCount} varian dari AY17:BB29)`;
+        if (statusEl) {
+          statusEl.textContent = `SPK ${formatIsoReadable(isoDate)} -> Terhubung Tab Order "${tabName}" (H-1, ${foundCount} varian)`;
+        }
         break;
       }
     } catch (e) {
@@ -286,14 +303,15 @@ async function fetchSpkForDate(isoDate) {
   }
 
   if (!loadedFromSheet) {
-    // Fallback ke SPK tersimpan lokal/D1 jika tab tanggal belum dibuat di sheet
     try {
       const saved = JSON.parse(localStorage.getItem(LOCAL_SPK_D1_KEY) || '{}');
       if (saved[isoDate]) {
         Object.assign(baseQty, saved[isoDate]);
-        if (statusEl) statusEl.textContent = `Tab "${tabPadded}" belum ada di Sheet SPK. Memakai SPK tersimpan.`;
+        if (statusEl) {
+          statusEl.textContent = `Tab order H-1 "${tabPadded}" belum ada di Sheet SPK. Memakai SPK tersimpan.`;
+        }
       } else if (statusEl) {
-        statusEl.textContent = `Tab "${tabPadded}" belum ada di Sheet SPK. Silakan input manual.`;
+        statusEl.textContent = `Tab order H-1 "${tabPadded}" belum ada di Sheet SPK. Silakan input manual.`;
       }
     } catch (e) {}
     state.spkQuantities = baseQty;
@@ -951,7 +969,7 @@ function openBomDbModal() {
 async function loadAllData() {
   try {
     setSyncStatus('syncing', 'Menarik SPK, BOM, Stock PRD & WHS...');
-    state.spkDate = document.getElementById('inputSpkDate').value || '2026-12-09';
+    state.spkDate = document.getElementById('inputSpkDate').value || '2026-12-10';
     state.prdDate = document.getElementById('inputPrdDate').value || '2026-12-09';
     state.wrhDate = document.getElementById('inputWrhDate').value || '2026-12-09';
 
