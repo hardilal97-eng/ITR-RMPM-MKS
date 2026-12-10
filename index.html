@@ -273,14 +273,24 @@
                 <div class="bento-pill-body">
                   <span class="bento-pill-kicker">Dokumen &amp; Ekspor</span>
                   <div class="bento-warm-actions">
-                    <button type="button" id="btnDownloadItrPdf" class="btn btn-outline-pill" title="Unduh Form ITR dalam format PDF (1 Halaman A4)">PDF</button>
-                    <button type="button" id="btnDownloadItrPng" class="btn btn-outline-pill" title="Unduh Form ITR dalam bentuk Gambar (.png)">Gambar</button>
-                    <button type="button" id="btnPrintItr" class="btn btn-sm btn-warm-ghost" title="Cetak langsung ke printer">Cetak</button>
-                    <button type="button" id="btnSendTelegram" class="btn btn-sm btn-warm-ghost" title="Kirim daftar kebutuhan ITR ke Telegram">
+                    <button type="button" id="btnSendTelegram" class="btn btn-outline-pill bento-tg-primary" title="Kirim gambar Form ITR ke Telegram">
                       <svg class="ico ico-sm" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><line x1="22" y1="2" x2="11" y2="13"/><polygon points="22 2 15 22 11 13 2 9 22 2"/></svg>
-                      <span>Telegram</span>
+                      <span>Kirim Telegram</span>
                     </button>
-                    <button type="button" id="btnExportCsv" class="btn btn-sm btn-warm-ghost">CSV</button>
+                    <div class="bento-sub-actions">
+                      <button type="button" id="btnDownloadItrPdf" class="btn btn-xs btn-warm-ghost" title="Unduh Form ITR format PDF (1 Halaman A4)">
+                        <svg class="ico ico-sm" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><polyline points="14 2 14 8 20 8"/></svg>
+                        <span>PDF</span>
+                      </button>
+                      <button type="button" id="btnPrintItr" class="btn btn-xs btn-warm-ghost" title="Cetak langsung ke printer">
+                        <svg class="ico ico-sm" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="6 9 6 2 18 2 18 9"/><path d="M6 18H4a2 2 0 0 1-2-2v-5a2 2 0 0 1 2-2h16a2 2 0 0 1 2 2v5a2 2 0 0 1-2 2h-2"/><rect x="6" y="14" width="12" height="8"/></svg>
+                        <span>Cetak</span>
+                      </button>
+                      <button type="button" id="btnExportCsv" class="btn btn-xs btn-warm-ghost" title="Unduh data tabel CSV">
+                        <svg class="ico ico-sm" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" y1="15" x2="12" y2="3"/></svg>
+                        <span>CSV</span>
+                      </button>
+                    </div>
                   </div>
                 </div>
               </div>

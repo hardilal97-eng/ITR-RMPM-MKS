@@ -885,9 +885,26 @@ select:focus-visible {
 
 .bento-warm-actions {
   display: flex;
-  align-items: center;
+  flex-direction: column;
   gap: 6px;
-  flex-wrap: wrap;
+}
+
+.bento-tg-primary {
+  width: 100%;
+  justify-content: center;
+}
+
+.bento-sub-actions {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 5px;
+}
+
+.bento-sub-actions .btn {
+  padding: 4px 6px;
+  min-height: 28px;
+  font-size: 11px;
+  gap: 4px;
 }
 
 /* =========================================================
