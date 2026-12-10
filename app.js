@@ -2224,6 +2224,175 @@ function enterDashboard(user) {
   }
 }
 
+async function buildFormItrCanvas() {
+  if (typeof window.html2canvas === 'undefined') {
+    throw new Error('Library export gambar belum termuat. Refresh halaman lalu coba lagi.');
+  }
+
+  const needed = state.computedRows.filter((r) => Number(r.finalItr) > 0);
+  if (needed.length === 0) {
+    throw new Error('Tidak ada material dengan Final ITR > 0 untuk dibuat Form ITR.');
+  }
+
+  const activeVer = state.bomVersions.find((v) => Number(v.id) === state.activeBomVersionId);
+  const bomName = activeVer?.name || `BOM ${state.activeBomVersionId}`;
+  const totalBox = document.getElementById('totalSpkBoxes')?.textContent || '0 Box';
+  const compactMode = needed.length > 28;
+  const rowPad = compactMode ? '3px 6px' : '5px 7px';
+  const fontSize = compactMode ? '10px' : '11px';
+
+  const wrap = document.createElement('div');
+  wrap.style.cssText = [
+    'position:fixed',
+    'left:-99999px',
+    'top:0',
+    'width:794px',
+    'background:#ffffff',
+    'color:#111827',
+    'padding:26px 28px',
+    'font-family:Inter,Arial,sans-serif',
+    'box-sizing:border-box'
+  ].join(';');
+
+  const rowsHtml = needed
+    .map(
+      (r, idx) => `
+      <tr style="background:${idx % 2 === 1 ? '#f8faf9' : '#ffffff'};">
+        <td style="padding:${rowPad};border:1px solid #cbd5e1;text-align:center;color:#475569;">${idx + 1}</td>
+        <td style="padding:${rowPad};border:1px solid #cbd5e1;font-family:'IBM Plex Mono',monospace;font-weight:600;">${r.kodeSap}</td>
+        <td style="padding:${rowPad};border:1px solid #cbd5e1;font-weight:600;">${r.bahanBaku}</td>
+        <td style="padding:${rowPad};border:1px solid #cbd5e1;text-align:center;">${r.satuan}</td>
+        <td style="padding:${rowPad};border:1px solid #cbd5e1;text-align:right;font-family:'IBM Plex Mono',monospace;">${formatNum(r.totalKebutuhan, 2)}</td>
+        <td style="padding:${rowPad};border:1px solid #cbd5e1;text-align:right;font-family:'IBM Plex Mono',monospace;">${state.prdAvailable ? formatNum(r.stokProduksi, 2) : '-'}</td>
+        <td style="padding:${rowPad};border:1px solid #cbd5e1;text-align:right;font-family:'IBM Plex Mono',monospace;">${state.wrhAvailable ? formatNum(r.stokGudang, 2) : '-'}</td>
+        <td style="padding:${rowPad};border:1px solid #cbd5e1;text-align:right;font-family:'IBM Plex Mono',monospace;">${formatNum(r.bulky, 2)}</td>
+        <td style="padding:${rowPad};border:1px solid #cbd5e1;text-align:right;font-family:'IBM Plex Mono',monospace;font-weight:800;background:#fff7ed;color:#9a3412;">${formatNum(r.finalItr, 2)}</td>
+      </tr>
+    `
+    )
+    .join('');
+
+  wrap.innerHTML = `
+    <div style="display:flex;align-items:center;justify-content:space-between;border-bottom:2px solid #254b3d;padding-bottom:10px;margin-bottom:12px;">
+      <img src="assets/logo-agrinesia.jpg" alt="Agrinesia" style="height:36px;width:auto;object-fit:contain;" />
+      <div style="text-align:right;">
+        <div style="font-size:15px;font-weight:800;color:#1b382d;letter-spacing:0.02em;">FORM PERMINTAAN TRANSFER BAHAN BAKU (ITR)</div>
+        <div style="font-size:10.5px;color:#475569;margin-top:2px;">PT Agrinesia Raya | Unit Produksi Makassar</div>
+      </div>
+    </div>
+
+    <div style="display:flex;justify-content:space-between;flex-wrap:wrap;gap:8px;background:#f4f7f6;border:1px solid #d4ddd9;border-radius:8px;padding:8px 12px;margin-bottom:12px;font-size:11px;">
+      <div><strong>SPK:</strong> ${formatIsoReadable(state.spkDate)} (${totalBox})</div>
+      <div><strong>BOM:</strong> ${bomName}</div>
+      <div><strong>Stock PRD:</strong> ${formatIsoReadable(state.prdDate)}</div>
+      <div><strong>Stock WHS:</strong> ${formatIsoReadable(state.wrhDate)}</div>
+      <div><strong>Total Item:</strong> ${needed.length}</div>
+    </div>
+
+    <table style="width:100%;border-collapse:collapse;font-size:${fontSize};">
+      <thead>
+        <tr style="background:#254b3d;color:#ffffff;">
+          <th style="padding:6px;border:1px solid #254b3d;width:28px;">#</th>
+          <th style="padding:6px;border:1px solid #254b3d;text-align:left;width:82px;">Kode SAP</th>
+          <th style="padding:6px;border:1px solid #254b3d;text-align:left;">Bahan Baku</th>
+          <th style="padding:6px;border:1px solid #254b3d;width:52px;">Satuan</th>
+          <th style="padding:6px;border:1px solid #254b3d;text-align:right;width:68px;">Kebutuhan</th>
+          <th style="padding:6px;border:1px solid #254b3d;text-align:right;width:64px;">Stock PRD</th>
+          <th style="padding:6px;border:1px solid #254b3d;text-align:right;width:64px;">Stock WHS</th>
+          <th style="padding:6px;border:1px solid #254b3d;text-align:right;width:50px;">Bulky</th>
+          <th style="padding:6px;border:1px solid #254b3d;text-align:right;width:72px;background:#cc6d3d;">Final ITR</th>
+        </tr>
+      </thead>
+      <tbody>${rowsHtml}</tbody>
+    </table>
+
+    <div style="display:grid;grid-template-columns:repeat(3,1fr);gap:24px;margin-top:26px;text-align:center;font-size:11px;color:#334155;">
+      <div>
+        <div style="font-weight:600;">Diminta Oleh (Produksi)</div>
+        <div style="height:46px;border-bottom:1px solid #334155;width:76%;margin:0 auto;"></div>
+      </div>
+      <div>
+        <div style="font-weight:600;">Disiapkan Oleh (Gudang WHS)</div>
+        <div style="height:46px;border-bottom:1px solid #334155;width:76%;margin:0 auto;"></div>
+      </div>
+      <div>
+        <div style="font-weight:600;">Mengetahui (SPV / PPIC)</div>
+        <div style="height:46px;border-bottom:1px solid #334155;width:76%;margin:0 auto;"></div>
+      </div>
+    </div>
+  `;
+
+  document.body.appendChild(wrap);
+  try {
+    const img = wrap.querySelector('img');
+    if (img && !img.complete) {
+      await new Promise((res) => {
+        img.onload = res;
+        img.onerror = res;
+      });
+    }
+    return await window.html2canvas(wrap, {
+      scale: 2,
+      backgroundColor: '#ffffff',
+      useCORS: true,
+      logging: false
+    });
+  } finally {
+    document.body.removeChild(wrap);
+  }
+}
+
+async function exportFormItrDocument(format = 'pdf') {
+  const btn = document.getElementById(format === 'png' ? 'btnDownloadItrPng' : 'btnDownloadItrPdf');
+  const origText = btn ? btn.textContent : '';
+  if (btn) {
+    btn.disabled = true;
+    btn.textContent = format === 'png' ? 'Membuat PNG...' : 'Membuat PDF...';
+  }
+  try {
+    const canvas = await buildFormItrCanvas();
+    const imgData = canvas.toDataURL('image/png');
+
+    if (format === 'png') {
+      const a = document.createElement('a');
+      a.href = imgData;
+      a.download = `Form_ITR_Agrinesia_${state.spkDate}.png`;
+      document.body.appendChild(a);
+      a.click();
+      document.body.removeChild(a);
+      return;
+    }
+
+    if (!window.jspdf || !window.jspdf.jsPDF) {
+      throw new Error('Library PDF belum termuat. Refresh halaman lalu coba lagi.');
+    }
+    const { jsPDF } = window.jspdf;
+    const pdf = new jsPDF({ orientation: 'portrait', unit: 'mm', format: 'a4' });
+    const pageW = 210;
+    const pageH = 297;
+    const margin = 8;
+    const maxW = pageW - margin * 2;
+    const maxH = pageH - margin * 2;
+
+    let renderW = maxW;
+    let renderH = (canvas.height * renderW) / canvas.width;
+    if (renderH > maxH) {
+      renderH = maxH;
+      renderW = (canvas.width * renderH) / canvas.height;
+    }
+    const offsetX = (pageW - renderW) / 2;
+    pdf.addImage(imgData, 'PNG', offsetX, margin, renderW, renderH, undefined, 'FAST');
+    pdf.save(`Form_ITR_Agrinesia_${state.spkDate}.pdf`);
+  } catch (err) {
+    alert(err.message);
+  } finally {
+    if (btn) {
+      btn.disabled = false;
+      btn.textContent = origText;
+    }
+  }
+}
+
 async function sendItrToTelegram() {
   const needed = state.computedRows.filter((r) => Number(r.finalItr) > 0);
   if (needed.length === 0) {
@@ -2804,6 +2973,8 @@ function initEvents() {
 
   document.getElementById('btnExportCsv')?.addEventListener('click', exportCsv);
   document.getElementById('btnPrintItr')?.addEventListener('click', () => window.print());
+  document.getElementById('btnDownloadItrPng')?.addEventListener('click', () => exportFormItrDocument('png'));
+  document.getElementById('btnDownloadItrPdf')?.addEventListener('click', () => exportFormItrDocument('pdf'));
   document.getElementById('btnSendTelegram')?.addEventListener('click', sendItrToTelegram);
 
   // Master Admin Events

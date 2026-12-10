@@ -273,7 +273,9 @@
                 <div class="bento-pill-body">
                   <span class="bento-pill-kicker">Dokumen &amp; Ekspor</span>
                   <div class="bento-warm-actions">
-                    <button type="button" id="btnPrintItr" class="btn btn-outline-pill">Cetak Form</button>
+                    <button type="button" id="btnDownloadItrPdf" class="btn btn-outline-pill" title="Unduh Form ITR dalam format PDF (1 Halaman A4)">PDF</button>
+                    <button type="button" id="btnDownloadItrPng" class="btn btn-outline-pill" title="Unduh Form ITR dalam bentuk Gambar (.png)">Gambar</button>
+                    <button type="button" id="btnPrintItr" class="btn btn-sm btn-warm-ghost" title="Cetak langsung ke printer">Cetak</button>
                     <button type="button" id="btnSendTelegram" class="btn btn-sm btn-warm-ghost" title="Kirim daftar kebutuhan ITR ke Telegram">
                       <svg class="ico ico-sm" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><line x1="22" y1="2" x2="11" y2="13"/><polygon points="22 2 15 22 11 13 2 9 22 2"/></svg>
                       <span>Telegram</span>
@@ -775,6 +777,8 @@
   </div>
 
   <script src="https://cdn.sheetjs.com/xlsx-0.20.3/package/dist/xlsx.full.min.js" defer></script>
+  <script src="https://cdn.jsdelivr.net/npm/html2canvas@1.4.1/dist/html2canvas.min.js" defer></script>
+  <script src="https://cdn.jsdelivr.net/npm/jspdf@2.5.1/dist/jspdf.umd.min.js" defer></script>
   <script src="app.js" defer></script>
 </body>
 
