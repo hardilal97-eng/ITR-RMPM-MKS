@@ -1355,22 +1355,28 @@ export default {
       }
     }
 
-    // 5. Endpoint proxy opsional ke Google Sheets
+    // 5. Endpoint proxy cepat ke Google Sheets (bebas timeout/CORS browser)
     if (url.pathname === '/api/sheet') {
-      const sheetId = url.searchParams.get('id') || MAIN_SPREADSHEET_ID;
-      const sheetName = url.searchParams.get('sheet') || 'KEBUTUHAN RMPM';
-      const targetUrl = `https://docs.google.com/spreadsheets/d/${encodeURIComponent(sheetId)}/gviz/tq?tqx=out:json&sheet=${encodeURIComponent(sheetName)}`;
+      try {
+        const sheetId = url.searchParams.get('id') || MAIN_SPREADSHEET_ID;
+        const sheetName = url.searchParams.get('sheet') || 'KEBUTUHAN RMPM';
+        const range = url.searchParams.get('range') || '';
+        let targetUrl = `https://docs.google.com/spreadsheets/d/${encodeURIComponent(sheetId)}/gviz/tq?tqx=out:json&sheet=${encodeURIComponent(sheetName)}`;
+        if (range) targetUrl += `&range=${encodeURIComponent(range)}`;
 
-      const resp = await fetch(targetUrl);
-      const text = await resp.text();
-      return new Response(text, {
-        status: resp.status,
-        headers: {
-          'Content-Type': 'application/json; charset=utf-8',
-          ...CORS_HEADERS,
-          'Cache-Control': 'no-store'
-        }
-      });
+        const resp = await fetch(targetUrl);
+        const text = await resp.text();
+        return new Response(text, {
+          status: resp.status,
+          headers: {
+            'Content-Type': 'text/plain; charset=utf-8',
+            ...CORS_HEADERS,
+            'Cache-Control': 'no-store'
+          }
+        });
+      } catch (err) {
+        return jsonResponse({ ok: false, error: err.message }, 502);
+      }
     }
 
     // Layani file statis (index.html, styles.css, app.js)

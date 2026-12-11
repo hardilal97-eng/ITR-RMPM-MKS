@@ -135,9 +135,9 @@ const state = {
   sortAsc: true
 };
 
-// JSONP Google Visualization API (bebas CORS untuk seluruh sheet publik)
+// Proxy Cloudflare Worker (/api/sheet) lebih cepat & stabil, dengan fallback JSONP otomatis
 let jsonpCounter = 0;
-function fetchSheetGviz(spreadsheetId, sheetName, range = '', timeoutMs = 12000) {
+function fetchSheetGvizJsonp(spreadsheetId, sheetName, range = '', timeoutMs = 15000) {
   return new Promise((resolve, reject) => {
     const callbackName = `__gvizCb_${Date.now()}_${++jsonpCounter}`;
     const script = document.createElement('script');
@@ -176,6 +176,40 @@ function fetchSheetGviz(spreadsheetId, sheetName, range = '', timeoutMs = 12000)
     };
     document.head.appendChild(script);
   });
+}
+
+async function fetchSheetGviz(spreadsheetId, sheetName, range = '', timeoutMs = 15000) {
+  if (window.location.protocol.startsWith('http')) {
+    const controller = new AbortController();
+    const timer = setTimeout(() => controller.abort(), Math.min(timeoutMs, 12000));
+    try {
+      let proxyUrl = `/api/sheet?id=${encodeURIComponent(spreadsheetId)}&sheet=${encodeURIComponent(sheetName)}`;
+      if (range) proxyUrl += `&range=${encodeURIComponent(range)}`;
+      const resp = await fetch(proxyUrl, { signal: controller.signal });
+      clearTimeout(timer);
+      if (resp.ok) {
+        const text = await resp.text();
+        const start = text.indexOf('{');
+        const end = text.lastIndexOf('}');
+        if (start !== -1 && end !== -1) {
+          const parsed = JSON.parse(text.slice(start, end + 1));
+          if (parsed && parsed.status !== 'error' && parsed.table) {
+            return parsed.table;
+          }
+          if (parsed && parsed.status === 'error') {
+            throw new Error(parsed.errors?.[0]?.detailed_message || 'Sheet tidak ditemukan');
+          }
+        }
+      }
+    } catch (e) {
+      clearTimeout(timer);
+      if (e && String(e.message || '').includes('tidak ditemukan')) {
+        throw e;
+      }
+      // Fallback ke JSONP jika proxy gagal/timeout
+    }
+  }
+  return fetchSheetGvizJsonp(spreadsheetId, sheetName, range, timeoutMs);
 }
 
 function getCellVal(row, idx) {
@@ -302,25 +336,48 @@ function hideAppLoader() {
 // =========================================================
 // 1. MASTER RMPM + SPK SHEET (AY17:BB29) + PRD + WHS
 // =========================================================
+const LOCAL_MASTER_RMPM_CACHE_KEY = 'agrinesia_master_rmpm_cache_v1';
+
 async function loadMasterRmpmList() {
-  const table = await fetchSheetGviz(MASTER_RMPM_SHEET_ID, 'KEBUTUHAN RMPM');
-  const rows = table.rows || [];
-  const items = [];
-  rows.forEach((row) => {
-    const kodeSap = getCellStr(row, 0).toUpperCase();
-    const bahanBaku = getCellStr(row, 1).toUpperCase();
-    const satuan = getCellStr(row, 2).toUpperCase();
-    const bulky = getCellNum(row, 7);
-    if (!kodeSap || kodeSap === 'KODE SAP' || !bahanBaku) return;
-    items.push({
-      kodeSap,
-      bahanBaku,
-      satuan: satuan || 'KG',
-      bulky: bulky > 0 ? bulky : 1,
-      category: getSapCategory(kodeSap)
+  // Muat cache terlebih dahulu agar tampilan langsung siap meski jaringan lambat
+  if (state.masterItems.length === 0) {
+    try {
+      const cached = JSON.parse(localStorage.getItem(LOCAL_MASTER_RMPM_CACHE_KEY) || '[]');
+      if (Array.isArray(cached) && cached.length > 0) {
+        state.masterItems = cached;
+      }
+    } catch (e) {}
+  }
+
+  try {
+    const table = await fetchSheetGviz(MASTER_RMPM_SHEET_ID, 'KEBUTUHAN RMPM', '', 15000);
+    const rows = table.rows || [];
+    const items = [];
+    rows.forEach((row) => {
+      const kodeSap = getCellStr(row, 0).toUpperCase();
+      const bahanBaku = getCellStr(row, 1).toUpperCase();
+      const satuan = getCellStr(row, 2).toUpperCase();
+      const bulky = getCellNum(row, 7);
+      if (!kodeSap || kodeSap === 'KODE SAP' || !bahanBaku) return;
+      items.push({
+        kodeSap,
+        bahanBaku,
+        satuan: satuan || 'KG',
+        bulky: bulky > 0 ? bulky : 1,
+        category: getSapCategory(kodeSap)
+      });
     });
-  });
-  state.masterItems = items;
+    if (items.length > 0) {
+      state.masterItems = items;
+      try {
+        localStorage.setItem(LOCAL_MASTER_RMPM_CACHE_KEY, JSON.stringify(items));
+      } catch (e) {}
+    }
+  } catch (err) {
+    if (state.masterItems.length === 0) {
+      console.warn('Master RMPM gagal dimuat, memakai item dari BOM:', err.message);
+    }
+  }
 }
 
 function extractTableHeaderText(table) {
