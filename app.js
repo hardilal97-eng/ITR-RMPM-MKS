@@ -128,7 +128,7 @@ const state = {
   savedItrDates: new Set(),
   finalOverrides: {},
   computedRows: [],
-  activeFilter: 'all',
+  activeFilter: 'need_itr',
   categoryFilter: 'ALL',
   searchQuery: '',
   sortField: 'default',
