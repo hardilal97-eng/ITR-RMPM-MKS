@@ -688,6 +688,7 @@
           <button type="button" role="tab" class="admin-tab active" data-admin-tab="users" aria-selected="true">Pengguna &amp; Role</button>
           <button type="button" role="tab" class="admin-tab" data-admin-tab="menus" aria-selected="false">Konfigurasi Menu</button>
           <button type="button" role="tab" class="admin-tab" data-admin-tab="permissions" aria-selected="false">Hak Akses &amp; Portal</button>
+          <button type="button" role="tab" class="admin-tab" data-admin-tab="rmpm" aria-selected="false">RMPM &amp; Bulky</button>
         </div>
 
         <div id="adminPaneUsers" class="admin-pane">
@@ -812,6 +813,37 @@
 
           <div class="admin-pane-footer">
             <button type="button" id="btnSavePermConfig" class="btn btn-brand">Simpan Hak Akses &amp; Portal</button>
+          </div>
+        </div>
+
+        <div id="adminPaneRmpm" class="admin-pane hidden">
+          <div class="admin-rmpm-toolbar">
+            <input type="search" id="adminRmpmSearch" class="form-control form-control-sm" placeholder="Cari Kode SAP atau Nama Material..." />
+            <select id="adminRmpmFilter" class="form-control form-control-sm">
+              <option value="ALL">Semua Item</option>
+              <option value="ON">Aktif (ON)</option>
+              <option value="OFF">Nonaktif (OFF)</option>
+            </select>
+            <span id="adminRmpmCountBadge" class="badge badge-brand">0 aktif</span>
+          </div>
+
+          <div class="table-responsive modal-table-scroll">
+            <table class="modal-table">
+              <thead>
+                <tr>
+                  <th scope="col" style="width:92px;">Status</th>
+                  <th scope="col" style="width:110px;">Kode SAP</th>
+                  <th scope="col">Nama Material</th>
+                  <th scope="col" style="width:72px;">Satuan</th>
+                  <th scope="col" class="text-right" style="width:130px;">Default Bulky</th>
+                </tr>
+              </thead>
+              <tbody id="adminRmpmTableBody"></tbody>
+            </table>
+          </div>
+
+          <div class="admin-pane-footer">
+            <button type="button" id="btnSaveRmpmConfig" class="btn btn-brand">Simpan Setelan RMPM &amp; Bulky</button>
           </div>
         </div>
       </div>

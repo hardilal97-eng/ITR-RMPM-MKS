@@ -93,7 +93,8 @@ const DEFAULT_APP_CONFIG = {
     botToken: '',
     chatId: '',
     threadId: ''
-  }
+  },
+  rmpmSettings: {}
 };
 
 let authTablesReady = false;
@@ -183,7 +184,8 @@ async function getAppConfigFromDb(db) {
         admin: { ...DEFAULT_APP_CONFIG.rolePermissions.admin, ...(parsed.rolePermissions?.admin || {}) },
         staff: { ...DEFAULT_APP_CONFIG.rolePermissions.staff, ...(parsed.rolePermissions?.staff || {}) }
       },
-      telegram: { ...DEFAULT_APP_CONFIG.telegram, ...(parsed.telegram || {}) }
+      telegram: { ...DEFAULT_APP_CONFIG.telegram, ...(parsed.telegram || {}) },
+      rmpmSettings: parsed.rmpmSettings && typeof parsed.rmpmSettings === 'object' ? parsed.rmpmSettings : {}
     };
   } catch (e) {
     return DEFAULT_APP_CONFIG;
@@ -618,7 +620,11 @@ export default {
             botToken: body.telegram && typeof body.telegram.botToken === 'string' ? body.telegram.botToken.trim() : current.telegram?.botToken || '',
             chatId: body.telegram && typeof body.telegram.chatId === 'string' ? body.telegram.chatId.trim() : current.telegram?.chatId || '',
             threadId: body.telegram && typeof body.telegram.threadId === 'string' ? body.telegram.threadId.trim() : current.telegram?.threadId || ''
-          }
+          },
+          rmpmSettings:
+            body.rmpmSettings && typeof body.rmpmSettings === 'object'
+              ? body.rmpmSettings
+              : current.rmpmSettings || {}
         };
 
         await env.DB.prepare(

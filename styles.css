@@ -1599,6 +1599,42 @@ select:focus-visible {
 .check-row { display: flex; align-items: center; gap: 8px; font-size: 12.5px; padding: 5px 0; cursor: pointer; }
 .admin-pane-footer { display: flex; justify-content: flex-end; margin-top: 10px; }
 
+.admin-rmpm-toolbar {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+  margin-bottom: 10px;
+}
+.admin-rmpm-toolbar input { flex: 1; min-width: 190px; }
+.admin-rmpm-toolbar select { width: auto; min-width: 135px; }
+
+.rmpm-toggle-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 64px;
+  padding: 4px 10px;
+  border-radius: 999px;
+  font-size: 11px;
+  font-weight: 700;
+  border: 1px solid transparent;
+}
+.rmpm-toggle-btn.is-on {
+  background: var(--brand-soft);
+  color: var(--soft-green-deep);
+  border-color: var(--brand-border);
+}
+.rmpm-toggle-btn.is-off {
+  background: var(--danger-soft);
+  color: var(--danger);
+  border-color: var(--danger-border);
+}
+tr.rmpm-row-off td {
+  opacity: 0.58;
+  background: #fafafa;
+}
+
 .print-only-header, .print-only-footer { display: none; }
 
 /* =========================================================

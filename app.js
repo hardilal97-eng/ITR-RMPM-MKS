@@ -1102,7 +1102,7 @@ function resolveBomNameToSap(bomKey, masterItems) {
   return null;
 }
 
-function recalculateAndRender() {
+function buildAllRmpmCatalogItems() {
   // Gabungkan Master RMPM + semua material yang ada di BOM (meski belum ada di Master/PRD/WHS)
   const itemBySap = new Map();
   const coveredName = new Set();
@@ -1128,7 +1128,6 @@ function recalculateAndRender() {
 
     const existingBySap = itemBySap.get(resolvedSap.toUpperCase());
     if (existingBySap) {
-      // Kaitkan nama BOM ini ke item dengan Kode Material yang sama
       if (!existingBySap.bomAliases.includes(bomKey)) existingBySap.bomAliases.push(bomKey);
       extraAdded.add(bomKey);
       return;
@@ -1147,6 +1146,16 @@ function recalculateAndRender() {
     itemBySap.set(resolvedSap.toUpperCase(), newItem);
     coveredName.add(resolvedName.toUpperCase());
     combinedItems.push(newItem);
+  });
+
+  return combinedItems;
+}
+
+function recalculateAndRender() {
+  const rmpmSettings = state.appConfig.rmpmSettings || {};
+  const combinedItems = buildAllRmpmCatalogItems().filter((item) => {
+    const cfg = rmpmSettings[item.kodeSap.toUpperCase()];
+    return cfg ? cfg.enabled !== false : true;
   });
 
   state.computedRows = combinedItems.map((item, idx) => {
@@ -1175,7 +1184,8 @@ function recalculateAndRender() {
 
     const bulkyKey = getBulkyOverrideKey(keySap);
     const hasCustomBulky = state.finalOverrides.hasOwnProperty(bulkyKey) && Number(state.finalOverrides[bulkyKey]) > 0;
-    const defaultBulky = state.prdBulkyMap[keySap] || item.bulky || 1;
+    const adminDefaultBulky = Number(rmpmSettings[keySap]?.defaultBulky) || 0;
+    const defaultBulky = adminDefaultBulky > 0 ? adminDefaultBulky : state.prdBulkyMap[keySap] || item.bulky || 1;
     const bulky = hasCustomBulky ? Number(state.finalOverrides[bulkyKey]) : defaultBulky;
 
     const selisih = stokProduksi - totalKebutuhan;
@@ -2857,6 +2867,93 @@ async function renderAdminUsersTable() {
   });
 }
 
+let adminRmpmDraft = {};
+
+function renderAdminRmpmTable() {
+  const tbody = document.getElementById('adminRmpmTableBody');
+  const badge = document.getElementById('adminRmpmCountBadge');
+  if (!tbody) return;
+
+  const q = (document.getElementById('adminRmpmSearch')?.value || '').trim().toLowerCase();
+  const filterMode = document.getElementById('adminRmpmFilter')?.value || 'ALL';
+  const catalog = buildAllRmpmCatalogItems();
+
+  let onCount = 0;
+  let offCount = 0;
+  catalog.forEach((it) => {
+    const sap = it.kodeSap.toUpperCase();
+    const isEnabled = adminRmpmDraft[sap]?.enabled !== false;
+    if (isEnabled) onCount++;
+    else offCount++;
+  });
+  if (badge) badge.textContent = `${onCount} aktif | ${offCount} nonaktif`;
+
+  const rows = catalog.filter((it) => {
+    const sap = it.kodeSap.toUpperCase();
+    const isEnabled = adminRmpmDraft[sap]?.enabled !== false;
+    if (filterMode === 'ON' && !isEnabled) return false;
+    if (filterMode === 'OFF' && isEnabled) return false;
+    if (q && !sap.toLowerCase().includes(q) && !it.bahanBaku.toLowerCase().includes(q)) return false;
+    return true;
+  });
+
+  if (rows.length === 0) {
+    tbody.innerHTML = `<tr><td colspan="5" class="empty-state">Tidak ada material yang sesuai pencarian.</td></tr>`;
+    return;
+  }
+
+  tbody.innerHTML = rows
+    .map((it) => {
+      const sap = it.kodeSap.toUpperCase();
+      const cfg = adminRmpmDraft[sap] || {};
+      const isEnabled = cfg.enabled !== false;
+      const sheetBulky = state.prdBulkyMap[sap] || it.bulky || 1;
+      const savedBulky = Number(cfg.defaultBulky) > 0 ? cfg.defaultBulky : '';
+      return `
+        <tr class="${isEnabled ? '' : 'rmpm-row-off'}" data-sap="${sap}">
+          <td>
+            <button type="button" class="rmpm-toggle-btn ${isEnabled ? 'is-on' : 'is-off'} js-rmpm-toggle" data-sap="${sap}">
+              ${isEnabled ? 'ON' : 'OFF'}
+            </button>
+          </td>
+          <td><span class="sap-code sap-${it.category}">${it.kodeSap}</span></td>
+          <td><strong>${it.bahanBaku}</strong></td>
+          <td><span class="uom-badge">${it.satuan}</span></td>
+          <td class="text-right">
+            <input type="number" step="any" min="0.001" class="bom-qty-inline js-rmpm-bulky" data-sap="${sap}" value="${savedBulky}" placeholder="${sheetBulky}" title="Kosongkan untuk pakai default sheet (${sheetBulky})" />
+          </td>
+        </tr>
+      `;
+    })
+    .join('');
+
+  tbody.querySelectorAll('.js-rmpm-toggle').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      const sap = btn.getAttribute('data-sap');
+      const cur = adminRmpmDraft[sap] || { enabled: true };
+      adminRmpmDraft[sap] = { ...cur, enabled: cur.enabled === false ? true : false };
+      renderAdminRmpmTable();
+    });
+  });
+
+  tbody.querySelectorAll('.js-rmpm-bulky').forEach((inp) => {
+    inp.addEventListener('change', () => {
+      const sap = inp.getAttribute('data-sap');
+      const raw = inp.value.trim();
+      const val = raw === '' ? 0 : parseFloat(raw);
+      const cur = adminRmpmDraft[sap] || { enabled: true };
+      if (!val || isNaN(val) || val <= 0) {
+        const next = { ...cur };
+        delete next.defaultBulky;
+        adminRmpmDraft[sap] = next;
+        inp.value = '';
+      } else {
+        adminRmpmDraft[sap] = { ...cur, defaultBulky: val };
+      }
+    });
+  });
+}
+
 function openMasterAdminModal() {
   if (!state.currentUser || state.currentUser.role !== 'master_admin') return;
   document.getElementById('adminFeedback')?.classList.add('hidden');
@@ -2864,6 +2961,10 @@ function openMasterAdminModal() {
   document.getElementById('adminPaneUsers').classList.remove('hidden');
   document.getElementById('adminPaneMenus').classList.add('hidden');
   document.getElementById('adminPanePermissions').classList.add('hidden');
+  document.getElementById('adminPaneRmpm')?.classList.add('hidden');
+
+  adminRmpmDraft = JSON.parse(JSON.stringify(state.appConfig.rmpmSettings || {}));
+  renderAdminRmpmTable();
 
   renderAdminUsersTable();
 
@@ -3299,7 +3400,32 @@ function initEvents() {
       document.getElementById('adminPaneUsers').classList.toggle('hidden', tab !== 'users');
       document.getElementById('adminPaneMenus').classList.toggle('hidden', tab !== 'menus');
       document.getElementById('adminPanePermissions').classList.toggle('hidden', tab !== 'permissions');
+      document.getElementById('adminPaneRmpm')?.classList.toggle('hidden', tab !== 'rmpm');
+      if (tab === 'rmpm') renderAdminRmpmTable();
     });
+  });
+
+  document.getElementById('adminRmpmSearch')?.addEventListener('input', renderAdminRmpmTable);
+  document.getElementById('adminRmpmFilter')?.addEventListener('change', renderAdminRmpmTable);
+  document.getElementById('btnSaveRmpmConfig')?.addEventListener('click', async () => {
+    // Bersihkan entri default (enabled: true tanpa custom defaultBulky) agar config tetap ringkas
+    const cleaned = {};
+    Object.entries(adminRmpmDraft).forEach(([sap, cfg]) => {
+      if (!cfg) return;
+      const isOff = cfg.enabled === false;
+      const hasBulky = Number(cfg.defaultBulky) > 0;
+      if (isOff || hasBulky) {
+        cleaned[sap] = {};
+        if (isOff) cleaned[sap].enabled = false;
+        if (hasBulky) cleaned[sap].defaultBulky = Number(cfg.defaultBulky);
+      }
+    });
+    try {
+      await persistAppConfig({ ...state.appConfig, rmpmSettings: cleaned }, 'Setelan RMPM (ON/OFF) & Default Bulky berhasil disimpan.');
+      recalculateAndRender();
+    } catch (err) {
+      showAdminFeedback(err.message, true);
+    }
   });
 
   document.getElementById('adminAddUserForm')?.addEventListener('submit', async (e) => {
