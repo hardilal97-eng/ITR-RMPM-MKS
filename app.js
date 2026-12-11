@@ -37,6 +37,53 @@ const LOCAL_BOM_ITEMS_KEY = 'agrinesia_itr_bom_items_by_ver';
 const LOCAL_FINALS_KEY = 'agrinesia_itr_final_adjusts';
 const LOCAL_SPK_D1_KEY = 'agrinesia_itr_spk_saved';
 const LOCAL_ITR_HISTORY_KEY = 'agrinesia_itr_request_history';
+const LOCAL_LAST_SELECTION_KEY = 'agrinesia_itr_last_selection';
+
+function getTodayLocalIso() {
+  const now = new Date();
+  const y = now.getFullYear();
+  const m = String(now.getMonth() + 1).padStart(2, '0');
+  const d = String(now.getDate()).padStart(2, '0');
+  return `${y}-${m}-${d}`;
+}
+
+function saveLastSelection() {
+  try {
+    localStorage.setItem(
+      LOCAL_LAST_SELECTION_KEY,
+      JSON.stringify({
+        spkDate: state.spkDate,
+        prdDate: state.prdDate,
+        wrhDate: state.wrhDate,
+        activeBomVersionId: state.activeBomVersionId
+      })
+    );
+  } catch (e) {}
+}
+
+function restoreLastSelection() {
+  const todayIso = getTodayLocalIso();
+  const yesterdayIso = shiftIsoDate(todayIso, -1);
+  let saved = {};
+  try {
+    saved = JSON.parse(localStorage.getItem(LOCAL_LAST_SELECTION_KEY) || '{}') || {};
+  } catch (e) {}
+
+  state.spkDate = /^\d{4}-\d{2}-\d{2}$/.test(saved.spkDate || '') ? saved.spkDate : todayIso;
+  state.spkOrderDate = shiftIsoDate(state.spkDate, -1);
+  state.prdDate = /^\d{4}-\d{2}-\d{2}$/.test(saved.prdDate || '') ? saved.prdDate : yesterdayIso;
+  state.wrhDate = /^\d{4}-\d{2}-\d{2}$/.test(saved.wrhDate || '') ? saved.wrhDate : yesterdayIso;
+  if (saved.activeBomVersionId && Number(saved.activeBomVersionId) > 0) {
+    state.activeBomVersionId = Number(saved.activeBomVersionId);
+  }
+
+  const elSpk = document.getElementById('inputSpkDate');
+  const elPrd = document.getElementById('inputPrdDate');
+  const elWrh = document.getElementById('inputWrhDate');
+  if (elSpk) elSpk.value = state.spkDate;
+  if (elPrd) elPrd.value = state.prdDate;
+  if (elWrh) elWrh.value = state.wrhDate;
+}
 
 const DEFAULT_CLIENT_CONFIG = {
   portal: {
@@ -327,6 +374,7 @@ function setSourceHint(elId, text, status = 'neutral') {
 async function fetchSpkForDate(isoDate) {
   if (!isoDate) return;
   state.spkDate = isoDate;
+  saveLastSelection();
   const orderDate = shiftIsoDate(isoDate, -1);
   state.spkOrderDate = orderDate;
   state.spkAvailable = false;
@@ -412,6 +460,7 @@ async function fetchSpkForDate(isoDate) {
 async function fetchPrdStockForDate(isoDate) {
   if (!isoDate) return;
   state.prdDate = isoDate;
+  saveLastSelection();
   state.prdAvailable = false;
   const inputEl = document.getElementById('inputPrdDate');
   if (inputEl) inputEl.disabled = true;
@@ -478,6 +527,7 @@ async function fetchPrdStockForDate(isoDate) {
 async function fetchWrhStockForDate(isoDate) {
   if (!isoDate) return;
   state.wrhDate = isoDate;
+  saveLastSelection();
   state.wrhAvailable = false;
   const inputEl = document.getElementById('inputWrhDate');
   const tabPadded = formatIsoToTabName(isoDate, true);
@@ -607,7 +657,7 @@ function renderBomVersionDropdowns() {
   selects.forEach((id) => {
     const el = document.getElementById(id);
     if (!el) return;
-    const prev = Number(el.value) || state.activeBomVersionId;
+    const prev = state.activeBomVersionId || Number(el.value) || 1;
     el.innerHTML = '';
     if (id === 'cloneBomSource') {
       const emptyOpt = document.createElement('option');
@@ -631,7 +681,12 @@ function renderBomVersionDropdowns() {
 }
 
 async function loadBomForVersion(versionId) {
-  state.activeBomVersionId = Number(versionId) || 1;
+  const targetId = Number(versionId) || 1;
+  const exists = state.bomVersions.some((v) => Number(v.id) === targetId);
+  state.activeBomVersionId = exists ? targetId : Number(state.bomVersions[0]?.id) || 1;
+  saveLastSelection();
+  const selMain = document.getElementById('selectBomVersion');
+  if (selMain) selMain.value = String(state.activeBomVersionId);
   const hint = document.getElementById('bomStatusHint');
   const activeVer = state.bomVersions.find((v) => Number(v.id) === state.activeBomVersionId);
   const verName = activeVer ? activeVer.name : `BOM ${state.activeBomVersionId}`;
@@ -2115,6 +2170,7 @@ function renderSpkMonthlyMatrix(schedules, yearMonth) {
       if (!iso || !schedules[iso]) return;
       state.spkDate = iso;
       document.getElementById('inputSpkDate').value = iso;
+      saveLastSelection();
       state.spkQuantities = { ...schedules[iso] };
       document.getElementById('spkSourceStatus').textContent = `SPK ${formatIsoReadable(iso)} (Dari History)`;
       updateSavedButtonsUI();
@@ -2229,6 +2285,7 @@ async function renderHistorySpkTable() {
       const iso = btn.getAttribute('data-date');
       state.spkDate = iso;
       document.getElementById('inputSpkDate').value = iso;
+      saveLastSelection();
       state.spkQuantities = { ...schedules[iso] };
       document.getElementById('spkSourceStatus').textContent = `SPK ${formatIsoReadable(iso)} (Dari History)`;
       updateSavedButtonsUI();
@@ -2274,9 +2331,10 @@ function openHistoryModal(defaultTab = 'itr') {
 async function loadAllData() {
   try {
     setSyncStatus('syncing', 'Menarik SPK, BOM, Stock PRD & WHS...');
-    state.spkDate = document.getElementById('inputSpkDate').value || '2026-12-10';
-    state.prdDate = document.getElementById('inputPrdDate').value || '2026-12-09';
-    state.wrhDate = document.getElementById('inputWrhDate').value || '2026-12-09';
+    state.spkDate = document.getElementById('inputSpkDate').value || state.spkDate || getTodayLocalIso();
+    state.prdDate = document.getElementById('inputPrdDate').value || state.prdDate || shiftIsoDate(state.spkDate, -1);
+    state.wrhDate = document.getElementById('inputWrhDate').value || state.wrhDate || shiftIsoDate(state.spkDate, -1);
+    saveLastSelection();
 
     await Promise.all([loadMasterRmpmList(), loadBomVersions(), loadSavedStatusCache()]);
     await loadBomForVersion(state.activeBomVersionId);
@@ -2859,6 +2917,7 @@ async function persistAppConfig(nextConfig, msg) {
 // 7. EVENT LISTENERS
 // =========================================================
 function initEvents() {
+  restoreLastSelection();
   loadFinalOverrides();
 
   // Auth tabs & forms
